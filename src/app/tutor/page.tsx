@@ -1,11 +1,10 @@
 import Link from "next/link";
 import { eq, sql } from "drizzle-orm";
-import { Plus } from "lucide-react";
+import { CalendarClock, ChevronRight, FilePen, Files, PenLine, Plus, Radio, Users } from "lucide-react";
 import { db } from "@/db";
 import { users } from "@/db/schema";
-import { Card, CardBody, CardHeader, EmptyState, LinkButton, PageHeader } from "@/components/ui";
+import { Badge, Card, CardHeader, CardTitle, LinkButton, PageHeader, StatCard } from "@/components/ui";
 import { LocalTime } from "@/components/local-time";
-import { TestStatusBadge } from "@/components/test-status";
 import { listTestsWithStats, sweepExpiredAttempts } from "@/lib/tutor-queries";
 import { windowState } from "@/lib/timing";
 import { requireTutor } from "@/lib/permissions";
@@ -13,30 +12,29 @@ import { requireTutor } from "@/lib/permissions";
 export const dynamic = "force-dynamic";
 
 export default async function TutorDashboard() {
-  await requireTutor();
+  const user = await requireTutor();
   await sweepExpiredAttempts();
   const [rows, [{ n: studentCount }]] = await Promise.all([
     listTestsWithStats(),
     db.select({ n: sql<number>`count(*)::int` }).from(users).where(eq(users.role, "STUDENT")),
   ]);
   const now = new Date();
-  const live = rows.filter((r) => r.test.status === "PUBLISHED" && windowState(now, r.test.windowStart, r.test.windowEnd) === "LIVE");
-  const upcoming = rows.filter((r) => r.test.status === "PUBLISHED" && windowState(now, r.test.windowStart, r.test.windowEnd) === "UPCOMING");
+  const ws = (r: (typeof rows)[number]) => windowState(now, r.test.windowStart, r.test.windowEnd);
+  const live = rows.filter((r) => r.test.status === "PUBLISHED" && ws(r) === "LIVE");
+  const upcoming = rows
+    .filter((r) => r.test.status === "PUBLISHED" && ws(r) === "UPCOMING")
+    .sort((a, b) => a.test.windowStart.getTime() - b.test.windowStart.getTime());
   const grading = rows.filter((r) => r.needsGrading > 0);
-  const unpublished = rows.filter((r) => r.test.status === "PUBLISHED" && r.finished > 0 && r.needsGrading === 0 && !r.test.resultsPublished && windowState(now, r.test.windowStart, r.test.windowEnd) === "CLOSED");
+  const unpublished = rows.filter((r) => r.test.status === "PUBLISHED" && r.finished > 0 && r.needsGrading === 0 && !r.test.resultsPublished && ws(r) === "CLOSED");
   const drafts = rows.filter((r) => r.test.status === "DRAFT");
-
-  const stats = [
-    { label: "Students", value: studentCount, href: "/tutor/students" },
-    { label: "Tests", value: rows.length, href: "/tutor/tests" },
-    { label: "Live now", value: live.length },
-    { label: "Attempts to grade", value: grading.reduce((s, r) => s + r.needsGrading, 0) },
-  ];
+  const toGrade = grading.reduce((s, r) => s + r.needsGrading, 0);
+  const firstName = user.name?.split(" ")[0];
 
   return (
     <>
       <PageHeader
-        title="Dashboard"
+        eyebrow="Dashboard"
+        title={`Welcome back${firstName ? `, ${firstName}` : ""}`}
         subtitle="Create a test, assign it, and it runs by itself. Come back to grade coding answers and publish results."
         actions={
           <LinkButton href="/tutor/tests/new">
@@ -45,80 +43,82 @@ export default async function TutorDashboard() {
         }
       />
       <div className="mb-8 grid grid-cols-2 gap-4 md:grid-cols-4">
-        {stats.map((s) => {
-          const inner = (
-            <Card className="p-5">
-              <div className="text-sm text-stone-500">{s.label}</div>
-              <div className="mt-1 text-3xl font-semibold text-stone-900">{s.value}</div>
-            </Card>
-          );
-          return s.href ? (
-            <Link key={s.label} href={s.href} className="hover:opacity-90">
-              {inner}
-            </Link>
-          ) : (
-            <div key={s.label}>{inner}</div>
-          );
-        })}
+        <Link href="/tutor/students" className="rounded-2xl transition-transform hover:-translate-y-0.5">
+          <StatCard label="Students" value={studentCount} icon={<Users className="h-4 w-4" />} />
+        </Link>
+        <Link href="/tutor/tests" className="rounded-2xl transition-transform hover:-translate-y-0.5">
+          <StatCard label="Tests" value={rows.length} icon={<Files className="h-4 w-4" />} />
+        </Link>
+        <StatCard label="Live now" value={live.length} icon={<Radio className="h-4 w-4" />} />
+        <StatCard label="To grade" value={toGrade} icon={<PenLine className="h-4 w-4" />} hint={toGrade ? "coding answers waiting" : undefined} />
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <Section title="Live now" empty="No test is running right now.">
+        <Panel title="Live now" icon={<Radio className="h-4 w-4 text-emerald-600" />} empty="No test is running right now.">
           {live.map((r) => (
-            <Row key={r.test.id} href={`/tutor/tests/${r.test.id}/results`} title={r.test.title}>
+            <Row key={r.test.id} href={`/tutor/tests/${r.test.id}/results`} title={r.test.title} badge={<Badge color="green" dot>Live</Badge>}>
               {r.inProgress} writing · {r.finished}/{r.assigned} submitted · closes <LocalTime value={r.test.windowEnd} />
             </Row>
           ))}
-        </Section>
-        <Section title="Needs grading" empty="Nothing to grade.">
+        </Panel>
+        <Panel title="Needs your attention" icon={<PenLine className="h-4 w-4 text-amber-600" />} empty="All caught up.">
           {grading.map((r) => (
-            <Row key={r.test.id} href={`/tutor/tests/${r.test.id}/results`} title={r.test.title}>
+            <Row key={r.test.id} href={`/tutor/tests/${r.test.id}/results`} title={r.test.title} badge={<Badge color="amber">Grade</Badge>}>
               {r.needsGrading} attempt{r.needsGrading === 1 ? "" : "s"} with ungraded coding answers
             </Row>
           ))}
           {unpublished.map((r) => (
-            <Row key={r.test.id} href={`/tutor/tests/${r.test.id}/results`} title={r.test.title}>
+            <Row key={r.test.id} href={`/tutor/tests/${r.test.id}/results`} title={r.test.title} badge={<Badge color="brand">Publish</Badge>}>
               All graded. Results not published yet.
             </Row>
           ))}
-        </Section>
-        <Section title="Upcoming" empty="No scheduled tests.">
+        </Panel>
+        <Panel title="Upcoming" icon={<CalendarClock className="h-4 w-4 text-sage-600" />} empty="No scheduled tests.">
           {upcoming.map((r) => (
             <Row key={r.test.id} href={`/tutor/tests/${r.test.id}/edit`} title={r.test.title}>
               Opens <LocalTime value={r.test.windowStart} /> · {r.assigned} assigned
             </Row>
           ))}
-        </Section>
-        <Section title="Drafts" empty="No drafts.">
+        </Panel>
+        <Panel title="Drafts" icon={<FilePen className="h-4 w-4 text-stone-500" />} empty="No drafts.">
           {drafts.map((r) => (
-            <Row key={r.test.id} href={`/tutor/tests/${r.test.id}/edit`} title={r.test.title}>
-              <TestStatusBadge status={r.test.status} windowStart={r.test.windowStart} windowEnd={r.test.windowEnd} /> · {r.assigned} assigned
+            <Row key={r.test.id} href={`/tutor/tests/${r.test.id}/edit`} title={r.test.title} badge={<Badge>Draft</Badge>}>
+              {r.assigned} assigned · opens <LocalTime value={r.test.windowStart} />
             </Row>
           ))}
-        </Section>
+        </Panel>
       </div>
     </>
   );
 }
 
-function Section({ title, empty, children }: { title: string; empty: string; children: React.ReactNode[] }) {
+function Panel({ title, icon, empty, children }: { title: string; icon: React.ReactNode; empty: string; children: React.ReactNode[] }) {
   const items = children.flat().filter(Boolean);
   return (
     <Card>
-      <CardHeader className="font-medium text-stone-800">{title}</CardHeader>
-      <CardBody className="p-0">
-        {items.length ? <ul className="divide-y divide-stone-100">{items}</ul> : <div className="p-5"><EmptyState>{empty}</EmptyState></div>}
-      </CardBody>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          {icon} {title}
+        </CardTitle>
+        {items.length > 0 && <span className="text-xs text-stone-400">{items.length}</span>}
+      </CardHeader>
+      {items.length ? <ul className="divide-y divide-stone-100">{items}</ul> : <div className="px-5 py-8 text-center text-sm text-stone-400">{empty}</div>}
     </Card>
   );
 }
 
-function Row({ href, title, children }: { href: string; title: string; children: React.ReactNode }) {
+function Row({ href, title, badge, children }: { href: string; title: string; badge?: React.ReactNode; children: React.ReactNode }) {
   return (
     <li>
-      <Link href={href} className="block px-5 py-3 hover:bg-stone-50">
-        <div className="font-medium text-stone-900">{title}</div>
-        <div className="mt-0.5 text-sm text-stone-500">{children}</div>
+      <Link href={href} className="group flex items-center gap-3 px-5 py-3.5 transition-colors hover:bg-stone-50">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2">
+            <span className="truncate font-medium text-stone-900">{title}</span>
+            {badge}
+          </div>
+          <div className="mt-0.5 truncate text-sm text-stone-500">{children}</div>
+        </div>
+        <ChevronRight className="h-4 w-4 shrink-0 text-stone-300 transition-transform group-hover:translate-x-0.5 group-hover:text-stone-500" />
       </Link>
     </li>
   );

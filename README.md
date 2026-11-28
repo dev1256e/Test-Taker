@@ -44,7 +44,7 @@ Do this **before** you share the link with students. The tutor email can only be
 1. Push this folder to a **private** GitHub repository.
 2. On <https://vercel.com/new> import it (framework: Next.js, defaults are fine).
 3. **Settings → Environment Variables**: add `DATABASE_URL`, `AUTH_SECRET`, `TUTOR_EMAIL`.
-4. Deploy. Nothing else needs configuring. There's no Google or email service to set up.
+4. Deploy. Nothing else needs configuring. There's no Google or email service to set up. `vercel.json` pins the server to `iad1` (Washington, D.C.), the same AWS region as the Neon database, so database calls take ~2 ms instead of ~200 ms.
 5. Database migrations are run from your computer (`npm run db:migrate`) against the same Neon database.
 
 ---
@@ -66,9 +66,9 @@ Passwords are stored as salted **scrypt** hashes, and reset codes only as SHA-25
 ## 4. How tests work
 
 ### Tutor
-1. **New test** → title, duration, start window (e.g. 6–8 PM), instructions.
-2. **Build**: add sections (each with an optional fixed time), MCQs (single/multiple correct, marks, negative marks) and coding problems (statement, examples, constraints, starter code for C++/Java/Python).
-3. **Preview** → **Assign students** → **Publish**.
+1. **New test** → choose the type (**Mixed**, **MCQ only** or **Coding only**), the schedule (calendar + time picker, duration presets) and the **instructions**: pick a preset (*Standard exam, MCQ quiz, Coding round, Practice*), tick or untick standard points, and add your own note. Points such as the marking scheme and section rules fill in automatically from your questions, and rules that don't apply (e.g. coding rules in an MCQ quiz) are hidden.
+2. **Build**: add questions (only the types the test allows). Use **Split into sections** for multi-part tests, each section optionally with a fixed time. A single-section test has no section UI anywhere.
+3. **Preview** → **Students** (assign) → **Publish**. Edit type/schedule/instructions any time before the window opens on the **Settings** tab.
 4. You don't need to watch. The test opens, times sections, and auto-submits by itself. **Results & grading** works as an optional live monitor.
 5. After the test, open each attempt. MCQs are already scored, so give marks + feedback for coding answers.
 6. **Publish results** → students see score, correct answers and feedback. **Export CSV** any time.

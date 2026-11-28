@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull, lt } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, lt, lte, or } from "drizzle-orm";
 import { db } from "@/db";
 import {
   answers,
@@ -211,11 +211,20 @@ export async function recomputeTotals(attemptId: string) {
 
 /** Syncs every in-progress attempt of a test whose deadline may have passed. */
 export async function syncAttemptsForTest(testId: string) {
-  const live = await db
-    .select({ id: attempts.id })
+  // Only attempts where something has actually expired (test deadline or the open section's deadline).
+  const now = new Date();
+  const due = await db
+    .selectDistinct({ id: attempts.id })
     .from(attempts)
-    .where(and(eq(attempts.testId, testId), eq(attempts.status, "IN_PROGRESS")));
-  await Promise.all(live.map((a) => syncAttempt(a.id)));
+    .leftJoin(sectionAttempts, and(eq(sectionAttempts.attemptId, attempts.id), isNull(sectionAttempts.endedAt)))
+    .where(
+      and(
+        eq(attempts.testId, testId),
+        eq(attempts.status, "IN_PROGRESS"),
+        or(lte(attempts.deadlineAt, now), lte(sectionAttempts.deadlineAt, now)),
+      ),
+    );
+  await Promise.all(due.map((a) => syncAttempt(a.id)));
 }
 
 export async function syncAttemptsByIds(ids: string[]) {

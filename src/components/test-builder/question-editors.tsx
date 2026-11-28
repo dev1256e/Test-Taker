@@ -1,44 +1,111 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowDown, ArrowUp, Eye, Pencil, Plus, Trash2, X } from "lucide-react";
+import { AlertCircle, ArrowDown, ArrowUp, ChevronDown, Code2, Eye, ListChecks, MoreHorizontal, Pencil, Plus, Trash2, X } from "lucide-react";
 import { deleteQuestion, moveQuestion, updateQuestion } from "@/actions/tests";
-import { Alert, Badge, Button, Input, Label, Textarea } from "@/components/ui";
+import { Badge, Button, Field, Input, Label, Textarea } from "@/components/ui";
+import { ConfirmButton, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Select } from "@/components/ui/overlays";
 import { Markdown } from "@/components/markdown";
 import { useAction } from "@/components/use-action";
 import type { Question } from "@/db/schema";
-import { DEFAULT_STARTER, LANGUAGES, cn, newId } from "@/lib/utils";
+import { DEFAULT_STARTER, LANGUAGES, cn, formatMarks, newId } from "@/lib/utils";
 
-type QProps = { q: Question; index: number; count: number; readOnly: boolean };
+type QProps = { q: Question; index: number; count: number; readOnly: boolean; defaultOpen?: boolean };
 
-function QuestionToolbar({ q, index, count, readOnly, label }: QProps & { label: React.ReactNode }) {
+/** Very short summary of a question for its collapsed card. */
+function summary(q: Question): string {
+  const src = q.type === "DSA" ? q.title || q.prompt : q.prompt;
+  const line = src.replace(/[#*_`>]/g, "").split("\n").find((l) => l.trim()) ?? "";
+  return line.trim().slice(0, 140) || (q.type === "DSA" ? "Untitled problem" : "Empty question");
+}
+
+function problemsOf(q: Question): string[] {
+  const p: string[] = [];
+  if (q.type === "MCQ") {
+    if (!q.prompt.trim()) p.push("question text");
+    if (q.options.filter((o) => o.text.trim()).length < 2) p.push("at least 2 options");
+    if (!q.correctOptionIds.length) p.push("correct answer");
+  } else {
+    if (!q.title.trim()) p.push("title");
+    if (!q.prompt.trim()) p.push("statement");
+  }
+  return p;
+}
+
+function QuestionShell({
+  q,
+  index,
+  count,
+  readOnly,
+  open,
+  setOpen,
+  dirty,
+  children,
+}: QProps & { open: boolean; setOpen: (o: boolean) => void; dirty: boolean; children: React.ReactNode }) {
   const { run, pending } = useAction();
+  const missing = problemsOf(q);
+  const Icon = q.type === "MCQ" ? ListChecks : Code2;
   return (
-    <div className="flex items-center justify-between gap-2 border-b border-stone-100 px-4 py-2">
-      <div className="flex items-center gap-2 text-sm font-medium text-stone-700">
-        <span>Q{index + 1}</span>
-        {label}
-      </div>
-      {!readOnly && (
-        <div className="flex items-center gap-1">
-          <Button type="button" variant="ghost" size="sm" disabled={pending || index === 0} onClick={() => run(() => moveQuestion(q.id, -1))} title="Move up">
-            <ArrowUp className="h-4 w-4" />
-          </Button>
-          <Button type="button" variant="ghost" size="sm" disabled={pending || index === count - 1} onClick={() => run(() => moveQuestion(q.id, 1))} title="Move down">
-            <ArrowDown className="h-4 w-4" />
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            disabled={pending}
-            title="Delete question"
-            onClick={() => confirm("Delete this question?") && run(() => deleteQuestion(q.id))}
+    <div className={cn("rounded-xl border bg-white transition-shadow", open ? "border-brand-200 shadow-card" : "border-stone-200 hover:border-stone-300")}>
+      <div className="flex items-center gap-3 px-4 py-3">
+        <button type="button" onClick={() => setOpen(!open)} className="flex min-w-0 flex-1 items-center gap-3 text-left" aria-expanded={open}>
+          <span className={cn("flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-xs font-semibold", q.type === "MCQ" ? "bg-sage-100 text-sage-800" : "bg-sand-100 text-sand-800")}>
+            {index + 1}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="flex items-center gap-2">
+              <Icon className="h-3.5 w-3.5 shrink-0 text-stone-400" />
+              <span className="truncate text-sm font-medium text-stone-900">{summary(q)}</span>
+            </span>
+            <span className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-stone-500">
+              <span>{q.type === "MCQ" ? (q.multiSelect ? "MCQ · multiple correct" : "MCQ · single correct") : "Coding"}</span>
+              <span>·</span>
+              <span>
+                {formatMarks(q.marks)} mark{q.marks === 1 ? "" : "s"}
+                {q.negativeMarks > 0 && <span className="text-rose-600"> / −{formatMarks(q.negativeMarks)}</span>}
+              </span>
+              {missing.length > 0 && (
+                <span className="flex items-center gap-1 text-amber-700">
+                  <AlertCircle className="h-3.5 w-3.5" /> needs {missing.join(", ")}
+                </span>
+              )}
+              {dirty && <Badge color="amber">Unsaved</Badge>}
+            </span>
+          </span>
+          <ChevronDown className={cn("h-4 w-4 shrink-0 text-stone-400 transition-transform", open && "rotate-180")} />
+        </button>
+        {!readOnly && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="sm" className="px-2" aria-label="Question actions" loading={pending}>
+                {!pending && <MoreHorizontal className="h-4 w-4" />}
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent>
+              <DropdownMenuItem disabled={index === 0} onSelect={() => run(() => moveQuestion(q.id, -1))}>
+                <ArrowUp className="h-4 w-4" /> Move up
+              </DropdownMenuItem>
+              <DropdownMenuItem disabled={index === count - 1} onSelect={() => run(() => moveQuestion(q.id, 1))}>
+                <ArrowDown className="h-4 w-4" /> Move down
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+        {!readOnly && (
+          <ConfirmButton
+            title="Delete this question?"
+            description="This can't be undone."
+            confirmLabel="Delete"
+            tone="danger"
+            onConfirm={() => new Promise<void>((resolve) => { run(() => deleteQuestion(q.id), { successMessage: "Question deleted", onSuccess: resolve, onError: resolve }); })}
           >
-            <Trash2 className="h-4 w-4 text-rose-600" />
-          </Button>
-        </div>
-      )}
+            <Button variant="ghost" size="sm" className="px-2 text-stone-400 hover:text-rose-600" aria-label="Delete question">
+              <Trash2 className="h-4 w-4" />
+            </Button>
+          </ConfirmButton>
+        )}
+      </div>
+      {open && <div className="animate-fade-in border-t border-stone-100">{children}</div>}
     </div>
   );
 }
@@ -61,16 +128,16 @@ function MarkdownField({
   const [preview, setPreview] = useState(false);
   return (
     <div>
-      <div className="mb-1 flex items-center justify-between">
+      <div className="mb-1.5 flex items-center justify-between">
         <Label className="mb-0">{label}</Label>
-        <button type="button" className="flex items-center gap-1 text-xs text-brand-600 hover:underline" onClick={() => setPreview((p) => !p)}>
+        <button type="button" className="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium text-sage-700 hover:bg-sage-50" onClick={() => setPreview((p) => !p)}>
           {preview ? <Pencil className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
           {preview ? "Edit" : "Preview"}
         </button>
       </div>
       {preview ? (
-        <div className="min-h-[80px] rounded-lg border border-stone-200 bg-stone-50 p-3">
-          <Markdown>{value || "_Nothing yet_"}</Markdown>
+        <div className="min-h-[80px] rounded-lg border border-stone-200 bg-surface p-3">
+          <Markdown className="prose-sm">{value || "_Nothing yet_"}</Markdown>
         </div>
       ) : (
         <Textarea rows={rows} value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled} placeholder={placeholder} className="font-mono text-[13px]" />
@@ -79,15 +146,14 @@ function MarkdownField({
   );
 }
 
-function SaveBar({ dirty, pending, error, onSave, readOnly }: { dirty: boolean; pending: boolean; error: string | null; onSave: () => void; readOnly: boolean }) {
+function SaveBar({ dirty, pending, onSave, readOnly }: { dirty: boolean; pending: boolean; onSave: () => void; readOnly: boolean }) {
   if (readOnly) return null;
   return (
-    <div className="flex items-center gap-3 border-t border-stone-100 px-4 py-3">
-      <Button type="button" size="sm" onClick={onSave} disabled={pending || !dirty}>
-        {pending ? "Saving…" : dirty ? "Save question" : "Saved"}
+    <div className="flex items-center justify-end gap-3 rounded-b-xl border-t border-stone-100 bg-stone-50/60 px-4 py-3">
+      {dirty && !pending && <span className="text-xs text-amber-700">You have unsaved changes</span>}
+      <Button type="button" size="sm" onClick={onSave} loading={pending} disabled={!dirty}>
+        {dirty ? "Save question" : "Saved"}
       </Button>
-      {dirty && !pending && <span className="text-xs text-amber-600">Unsaved changes</span>}
-      {error && <span className="text-xs text-rose-600">{error}</span>}
     </div>
   );
 }
@@ -96,7 +162,8 @@ function SaveBar({ dirty, pending, error, onSave, readOnly }: { dirty: boolean; 
 
 export function McqEditor(props: QProps) {
   const { q, readOnly } = props;
-  const { run, pending, error } = useAction();
+  const { run, pending } = useAction();
+  const [open, setOpen] = useState(props.defaultOpen ?? false);
   const [prompt, setPrompt] = useState(q.prompt);
   const [marks, setMarks] = useState(String(q.marks));
   const [neg, setNeg] = useState(String(q.negativeMarks));
@@ -127,62 +194,64 @@ export function McqEditor(props: QProps) {
           options,
           correctOptionIds: correct,
         }),
-      { onSuccess: () => setDirty(false) },
+      { onSuccess: () => setDirty(false), successMessage: "Question saved" },
     );
   }
 
   return (
-    <div className="rounded-lg border border-stone-200 bg-white">
-      <QuestionToolbar
-        {...props}
-        label={
-          <>
-            <Badge color="sage">MCQ</Badge>
-            <Badge>{multi ? "Multiple correct" : "Single correct"}</Badge>
-          </>
-        }
-      />
-      <fieldset disabled={readOnly} className="space-y-4 p-4">
-        <MarkdownField label="Question (Markdown)" value={prompt} onChange={mark(setPrompt)} placeholder="What is the time complexity of binary search?" />
+    <QuestionShell {...props} open={open} setOpen={setOpen} dirty={dirty}>
+      <fieldset disabled={readOnly} className="space-y-5 p-4">
+        <MarkdownField label="Question" value={prompt} onChange={mark(setPrompt)} placeholder="What is the time complexity of binary search?" />
         <div>
-          <Label>Options (tick the correct {multi ? "ones" : "one"})</Label>
+          <div className="mb-1.5 flex items-center justify-between">
+            <Label className="mb-0">Options</Label>
+            <span className="text-xs text-stone-500">Tick the correct {multi ? "options" : "option"}</span>
+          </div>
           <div className="space-y-2">
-            {options.map((o, i) => (
-              <div key={o.id} className="flex items-center gap-2">
-                <input
-                  type={multi ? "checkbox" : "radio"}
-                  name={`correct-${q.id}`}
-                  checked={correct.includes(o.id)}
-                  onChange={() => toggleCorrect(o.id)}
-                  className="h-4 w-4 accent-emerald-600"
-                  title="Correct answer"
-                />
-                <span className="w-5 text-sm text-stone-500">{String.fromCharCode(65 + i)}.</span>
-                <Input
-                  value={o.text}
-                  placeholder={`Option ${String.fromCharCode(65 + i)}`}
-                  onChange={(e) => {
-                    setDirty(true);
-                    setOptions((os) => os.map((x) => (x.id === o.id ? { ...x, text: e.target.value } : x)));
-                  }}
-                  className={cn(correct.includes(o.id) && "border-emerald-400 bg-emerald-50")}
-                />
-                {!readOnly && options.length > 2 && (
-                  <Button
+            {options.map((o, i) => {
+              const isCorrect = correct.includes(o.id);
+              return (
+                <div key={o.id} className="flex items-center gap-2">
+                  <button
                     type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => {
-                      setDirty(true);
-                      setOptions((os) => os.filter((x) => x.id !== o.id));
-                      setCorrect((c) => c.filter((x) => x !== o.id));
-                    }}
+                    onClick={() => toggleCorrect(o.id)}
+                    aria-pressed={isCorrect}
+                    title={isCorrect ? "Correct answer" : "Mark as correct"}
+                    className={cn(
+                      "flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border text-sm font-semibold transition-colors",
+                      isCorrect ? "border-emerald-500 bg-emerald-500 text-white" : "border-stone-200 bg-white text-stone-500 hover:border-emerald-300",
+                    )}
                   >
-                    <X className="h-4 w-4" />
-                  </Button>
-                )}
-              </div>
-            ))}
+                    {String.fromCharCode(65 + i)}
+                  </button>
+                  <Input
+                    value={o.text}
+                    placeholder={`Option ${String.fromCharCode(65 + i)}`}
+                    onChange={(e) => {
+                      setDirty(true);
+                      setOptions((os) => os.map((x) => (x.id === o.id ? { ...x, text: e.target.value } : x)));
+                    }}
+                    className={cn(isCorrect && "border-emerald-300 bg-emerald-50/50")}
+                  />
+                  {!readOnly && options.length > 2 && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="px-2"
+                      aria-label="Remove option"
+                      onClick={() => {
+                        setDirty(true);
+                        setOptions((os) => os.filter((x) => x.id !== o.id));
+                        setCorrect((c) => c.filter((x) => x !== o.id));
+                      }}
+                    >
+                      <X className="h-4 w-4" />
+                    </Button>
+                  )}
+                </div>
+              );
+            })}
           </div>
           {!readOnly && options.length < 10 && (
             <Button
@@ -200,39 +269,37 @@ export function McqEditor(props: QProps) {
           )}
         </div>
         <div className="grid gap-4 sm:grid-cols-3">
-          <div>
-            <Label>Marks</Label>
-            <Input type="number" min={0} step="0.25" value={marks} onChange={(e) => mark(setMarks)(e.target.value)} />
-          </div>
-          <div>
-            <Label>Negative marks (wrong answer)</Label>
-            <Input type="number" min={0} step="0.25" value={neg} onChange={(e) => mark(setNeg)(e.target.value)} />
-          </div>
-          <div>
-            <Label>Answer type</Label>
-            <select
-              className="h-10 w-full rounded-lg border border-stone-300 bg-white px-3 text-sm"
+          <Field label="Answer type">
+            <Select
               value={multi ? "multi" : "single"}
-              onChange={(e) => {
-                const m = e.target.value === "multi";
+              disabled={readOnly}
+              onValueChange={(v) => {
+                const m = v === "multi";
                 setMulti(m);
                 setDirty(true);
                 if (!m) setCorrect((c) => c.slice(0, 1));
               }}
-            >
-              <option value="single">Single correct</option>
-              <option value="multi">Multiple correct</option>
-            </select>
-          </div>
+              options={[
+                { value: "single", label: "Single correct" },
+                { value: "multi", label: "Multiple correct" },
+              ]}
+            />
+          </Field>
+          <Field label="Marks">
+            <Input type="number" min={0} step="0.25" value={marks} onChange={(e) => mark(setMarks)(e.target.value)} />
+          </Field>
+          <Field label="Negative marks" hint="Deducted for a wrong answer. 0 = none.">
+            <Input type="number" min={0} step="0.25" value={neg} onChange={(e) => mark(setNeg)(e.target.value)} />
+          </Field>
         </div>
         {multi && (
-          <p className="text-xs text-stone-500">
-            Multiple correct: students get full marks only if they pick exactly the correct set. Any other selection gets the negative marks.
+          <p className="rounded-lg bg-sand-50 px-3 py-2 text-xs text-sand-800">
+            Multiple correct: full marks only for exactly the correct set. Any other selection gets the negative marks.
           </p>
         )}
       </fieldset>
-      <SaveBar dirty={dirty} pending={pending} error={error} onSave={save} readOnly={readOnly} />
-    </div>
+      <SaveBar dirty={dirty} pending={pending} onSave={save} readOnly={readOnly} />
+    </QuestionShell>
   );
 }
 
@@ -240,7 +307,8 @@ export function McqEditor(props: QProps) {
 
 export function DsaEditor(props: QProps) {
   const { q, readOnly } = props;
-  const { run, pending, error } = useAction();
+  const { run, pending } = useAction();
+  const [open, setOpen] = useState(props.defaultOpen ?? false);
   const [title, setTitle] = useState(q.title);
   const [prompt, setPrompt] = useState(q.prompt);
   const [constraints, setConstraints] = useState(q.constraints);
@@ -262,7 +330,7 @@ export function DsaEditor(props: QProps) {
           examples: examples.map((e) => ({ input: e.input, output: e.output, explanation: e.explanation || undefined })),
           starterCode: starter,
         }),
-      { onSuccess: () => setDirty(false) },
+      { onSuccess: () => setDirty(false), successMessage: "Problem saved" },
     );
   }
 
@@ -272,21 +340,18 @@ export function DsaEditor(props: QProps) {
   };
 
   return (
-    <div className="rounded-lg border border-stone-200 bg-white">
-      <QuestionToolbar {...props} label={<Badge color="sand">Coding (DSA)</Badge>} />
-      <fieldset disabled={readOnly} className="space-y-4 p-4">
+    <QuestionShell {...props} open={open} setOpen={setOpen} dirty={dirty}>
+      <fieldset disabled={readOnly} className="space-y-5 p-4">
         <div className="grid gap-4 sm:grid-cols-4">
-          <div className="sm:col-span-3">
-            <Label>Problem title</Label>
+          <Field label="Problem title" className="sm:col-span-3">
             <Input value={title} onChange={(e) => d(setTitle)(e.target.value)} placeholder="Two Sum" />
-          </div>
-          <div>
-            <Label>Marks</Label>
+          </Field>
+          <Field label="Marks">
             <Input type="number" min={0} step="0.5" value={marks} onChange={(e) => d(setMarks)(e.target.value)} />
-          </div>
+          </Field>
         </div>
         <MarkdownField
-          label="Problem statement (Markdown)"
+          label="Problem statement"
           rows={6}
           value={prompt}
           onChange={d(setPrompt)}
@@ -296,8 +361,8 @@ export function DsaEditor(props: QProps) {
           <Label>Examples</Label>
           <div className="space-y-3">
             {examples.map((ex, i) => (
-              <div key={i} className="rounded-lg border border-stone-200 bg-stone-50 p-3">
-                <div className="mb-2 flex items-center justify-between text-xs font-medium text-stone-600">
+              <div key={i} className="rounded-xl border border-stone-200 bg-surface p-3">
+                <div className="mb-2 flex items-center justify-between text-xs font-semibold text-stone-600">
                   Example {i + 1}
                   {!readOnly && (
                     <button type="button" className="text-rose-600 hover:underline" onClick={() => d(setExamples)(examples.filter((_, j) => j !== i))}>
@@ -336,17 +401,20 @@ export function DsaEditor(props: QProps) {
             </Button>
           )}
         </div>
-        <MarkdownField label="Constraints (Markdown)" rows={3} value={constraints} onChange={d(setConstraints)} placeholder={"- `2 <= nums.length <= 10^4`\n- Only one valid answer exists."} />
+        <MarkdownField label="Constraints" rows={3} value={constraints} onChange={d(setConstraints)} placeholder={"- `2 <= nums.length <= 10^4`\n- Only one valid answer exists."} />
         <div>
-          <div className="mb-1 flex items-center justify-between">
-            <Label className="mb-0">Starter code (optional, per language)</Label>
-            <div className="flex gap-1">
+          <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+            <Label className="mb-0">Starter code (optional)</Label>
+            <div className="flex rounded-lg bg-stone-100 p-0.5">
               {LANGUAGES.map((l) => (
                 <button
                   key={l.id}
                   type="button"
                   onClick={() => setLang(l.id)}
-                  className={cn("rounded px-2 py-0.5 text-xs", lang === l.id ? "bg-stone-800 text-white" : "bg-stone-100 text-stone-600")}
+                  className={cn(
+                    "rounded-md px-2.5 py-1 text-xs font-medium",
+                    lang === l.id ? "bg-white text-stone-900 shadow-sm" : "text-stone-500 hover:text-stone-800",
+                  )}
                 >
                   {l.label}
                   {starter[l.id]?.trim() ? " ✓" : ""}
@@ -361,18 +429,14 @@ export function DsaEditor(props: QProps) {
             placeholder={DEFAULT_STARTER[lang]}
             onChange={(e) => d(setStarter)({ ...starter, [lang]: e.target.value })}
           />
-          <p className="mt-1 text-xs text-stone-500">If you leave this empty, students see a basic template.</p>
+          <p className="mt-1.5 text-xs text-stone-500">Leave empty to give students a basic template.</p>
         </div>
       </fieldset>
-      <SaveBar dirty={dirty} pending={pending} error={error} onSave={save} readOnly={readOnly} />
-    </div>
+      <SaveBar dirty={dirty} pending={pending} onSave={save} readOnly={readOnly} />
+    </QuestionShell>
   );
 }
 
 export function QuestionEditor(props: QProps) {
   return props.q.type === "MCQ" ? <McqEditor {...props} /> : <DsaEditor {...props} />;
-}
-
-export function ErrorNote({ error }: { error: string | null }) {
-  return error ? <Alert tone="error">{error}</Alert> : null;
 }

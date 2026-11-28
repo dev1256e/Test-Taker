@@ -29,6 +29,8 @@ export async function listStudentTests(studentId: string) {
           marks: sql<number>`coalesce(sum(${questions.marks}), 0)`,
           count: sql<number>`count(${questions.id})::int`,
           sectionCount: sql<number>`count(distinct ${sections.id})::int`,
+          mcqCount: sql<number>`count(${questions.id}) filter (where ${questions.type} = 'MCQ')::int`,
+          dsaCount: sql<number>`count(${questions.id}) filter (where ${questions.type} = 'DSA')::int`,
         })
         .from(sections)
         .leftJoin(questions, eq(questions.sectionId, sections.id))
@@ -41,5 +43,7 @@ export async function listStudentTests(studentId: string) {
     totalMarks: Number(byTest.get(r.test.id)?.marks ?? 0),
     questionCount: Number(byTest.get(r.test.id)?.count ?? 0),
     sectionCount: Number(byTest.get(r.test.id)?.sectionCount ?? 0),
+    hasMcq: Number(byTest.get(r.test.id)?.mcqCount ?? 0) > 0,
+    hasDsa: Number(byTest.get(r.test.id)?.dsaCount ?? 0) > 0,
   }));
 }

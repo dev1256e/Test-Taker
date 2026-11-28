@@ -10,6 +10,7 @@ import { GradeForm } from "./grade-form";
 /** Per-section, per-question review of an attempt. `mode="tutor"` shows the grading forms. */
 export function AttemptReview({ data, mode }: { data: AttemptReviewData; mode: "tutor" | "student" }) {
   const finished = data.attempt.status !== "IN_PROGRESS";
+  const single = data.sections.length === 1;
   return (
     <div className="space-y-6">
       {data.sections.map((s, si) => {
@@ -21,12 +22,12 @@ export function AttemptReview({ data, mode }: { data: AttemptReviewData; mode: "
         return (
           <Card key={s.id}>
             <CardHeader className="flex items-center justify-between">
-              <div className="font-medium text-stone-900">
-                Section {si + 1}: {s.title}
-              </div>
-              <div className="text-sm text-stone-600">
-                {formatMarks(secScore)} / {formatMarks(secMax)}
-              </div>
+              <div className="font-semibold text-stone-900">{single ? "Answers" : `Section ${si + 1}: ${s.title}`}</div>
+              {!single && (
+                <div className="text-sm tabular-nums text-stone-600">
+                  {formatMarks(secScore)} / {formatMarks(secMax)}
+                </div>
+              )}
             </CardHeader>
             <CardBody className="space-y-6">
               {s.questions.map(({ question: q, answer: a }, qi) => {

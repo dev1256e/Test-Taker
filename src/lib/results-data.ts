@@ -7,15 +7,16 @@ import { syncAttemptsForTest } from "./attempt-engine";
 export async function loadResultsRows(testId: string) {
   await syncAttemptsForTest(testId);
 
-  const rows = await db
-    .select({ student: publicUserColumns, attempt: attempts })
-    .from(testAssignments)
-    .innerJoin(users, eq(testAssignments.studentId, users.id))
-    .leftJoin(attempts, and(eq(attempts.testId, testId), eq(attempts.studentId, users.id)))
-    .where(eq(testAssignments.testId, testId))
-    .orderBy(asc(users.name), asc(users.email));
-
-  const secs = await db.select().from(sections).where(eq(sections.testId, testId)).orderBy(asc(sections.order));
+  const [rows, secs] = await Promise.all([
+    db
+      .select({ student: publicUserColumns, attempt: attempts })
+      .from(testAssignments)
+      .innerJoin(users, eq(testAssignments.studentId, users.id))
+      .leftJoin(attempts, and(eq(attempts.testId, testId), eq(attempts.studentId, users.id)))
+      .where(eq(testAssignments.testId, testId))
+      .orderBy(asc(users.name), asc(users.email)),
+    db.select().from(sections).where(eq(sections.testId, testId)).orderBy(asc(sections.order)),
+  ]);
   const liveIds = rows.filter((r) => r.attempt?.status === "IN_PROGRESS").map((r) => r.attempt!.id);
   const sas = liveIds.length
     ? await db.select().from(sectionAttempts).where(inArray(sectionAttempts.attemptId, liveIds))

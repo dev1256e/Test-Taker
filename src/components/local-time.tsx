@@ -26,7 +26,8 @@ function pad(n: number) {
 
 export function formatRemaining(ms: number): string {
   if (ms <= 0) return "00:00";
-  const total = Math.floor(ms / 1000);
+  // Round up so "00:00" appears exactly when time is up (not up to a second early).
+  const total = Math.ceil(ms / 1000);
   const d = Math.floor(total / 86400);
   const h = Math.floor((total % 86400) / 3600);
   const m = Math.floor((total % 3600) / 60);

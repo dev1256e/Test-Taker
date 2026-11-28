@@ -3,6 +3,7 @@ import { Markdown } from "@/components/markdown";
 import { McqOptions, MarksBadge, ProblemStatement } from "@/components/test-player/question-views";
 import { CodeView } from "@/components/review/code-view";
 import { loadFullTest } from "@/lib/loaders";
+import { buildInstructionContext, resolveInstructions } from "@/lib/instructions";
 import { DEFAULT_STARTER, formatMarks } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
@@ -17,7 +18,9 @@ export default async function PreviewPage({
   const { testId } = await params;
   const { answers } = await searchParams;
   const showAnswers = answers === "1";
-  const { test, sections } = await loadFullTest(testId);
+  const { test, sections, questions } = await loadFullTest(testId);
+  const groups = resolveInstructions(test.instructionPoints, buildInstructionContext(test.durationMinutes, sections, questions));
+  let n = 0;
 
   return (
     <div className="space-y-6">
@@ -33,11 +36,29 @@ export default async function PreviewPage({
         </a>
       </div>
 
-      {test.instructions.trim() && (
+      {(groups.length > 0 || test.instructions.trim()) && (
         <Card>
-          <CardHeader className="font-medium">Instructions</CardHeader>
-          <CardBody>
-            <Markdown className="prose-sm">{test.instructions}</Markdown>
+          <CardHeader className="font-semibold">Instructions students will see</CardHeader>
+          <CardBody className="space-y-4">
+            {groups.map((g) => (
+              <section key={g.group}>
+                <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-sage-700">{g.label}</h3>
+                <ol className="space-y-1.5">
+                  {g.items.map((t) => (
+                    <li key={t} className="flex gap-3 text-sm text-stone-700">
+                      <span className="w-5 shrink-0 text-right tabular-nums text-stone-400">{++n}.</span>
+                      <Markdown className="prose-sm prose-p:my-0">{t}</Markdown>
+                    </li>
+                  ))}
+                </ol>
+              </section>
+            ))}
+            {test.instructions.trim() && (
+              <div className="rounded-xl bg-sand-50 p-4">
+                <div className="mb-1 text-xs font-semibold uppercase tracking-wider text-sand-700">Your note</div>
+                <Markdown className="prose-sm">{test.instructions}</Markdown>
+              </div>
+            )}
           </CardBody>
         </Card>
       )}
@@ -47,11 +68,9 @@ export default async function PreviewPage({
       {sections.map((s, si) => (
         <Card key={s.id}>
           <CardHeader className="flex items-center justify-between">
-            <div className="font-medium">
-              Section {si + 1}: {s.title}
-            </div>
+            <div className="font-semibold">{sections.length === 1 ? "Questions" : `Section ${si + 1}: ${s.title}`}</div>
             <div className="flex items-center gap-2 text-sm text-stone-500">
-              {s.durationMinutes != null ? <Badge color="sage">{s.durationMinutes} min</Badge> : <Badge>No fixed time</Badge>}
+              {sections.length > 1 && (s.durationMinutes != null ? <Badge color="sage">{s.durationMinutes} min</Badge> : <Badge>No fixed time</Badge>)}
               {formatMarks(s.questions.reduce((a, q) => a + q.marks, 0))} marks
             </div>
           </CardHeader>

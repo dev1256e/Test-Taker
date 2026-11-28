@@ -1,103 +1,126 @@
+import { Award, CalendarClock, CheckCircle2, ClipboardList, Clock, FileQuestion, Hourglass, PlayCircle } from "lucide-react";
 import { Badge, Card, EmptyState, LinkButton, PageHeader } from "@/components/ui";
 import { LocalTime } from "@/components/local-time";
-import { CountdownRefresh } from "@/components/auto-refresh";
+import { StartGateCard } from "@/components/test-player/start-gate";
 import { requireStudent } from "@/lib/permissions";
 import { listStudentTests } from "@/lib/student-queries";
+import { shapeLabel } from "@/lib/test-shape";
 import { windowState } from "@/lib/timing";
 import { formatDuration, formatMarks } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
+type Row = Awaited<ReturnType<typeof listStudentTests>>[number];
+
 export default async function StudentDashboard() {
   const user = await requireStudent();
   const rows = await listStudentTests(user.id);
   const now = new Date();
+  const serverNow = now.toISOString();
 
   const live = rows.filter(
     (r) => windowState(now, r.test.windowStart, r.test.windowEnd) === "LIVE" && (!r.attempt || r.attempt.status === "IN_PROGRESS"),
   );
-  const upcoming = rows.filter((r) => windowState(now, r.test.windowStart, r.test.windowEnd) === "UPCOMING");
+  const upcoming = rows
+    .filter((r) => windowState(now, r.test.windowStart, r.test.windowEnd) === "UPCOMING")
+    .sort((a, b) => a.test.windowStart.getTime() - b.test.windowStart.getTime());
   const completed = rows.filter((r) => r.attempt && r.attempt.status !== "IN_PROGRESS");
   const missed = rows.filter((r) => !r.attempt && windowState(now, r.test.windowStart, r.test.windowEnd) === "CLOSED");
+  const firstName = user.name?.split(" ")[0];
 
   return (
     <>
-      <PageHeader title={`Hi${user.name ? `, ${user.name.split(" ")[0]}` : ""} 👋`} subtitle="Your assigned tests appear here." />
+      <PageHeader
+        eyebrow="My tests"
+        title={`Hi${firstName ? `, ${firstName}` : ""} 👋`}
+        subtitle={
+          live.length
+            ? `You have ${live.length} test${live.length === 1 ? "" : "s"} open right now.`
+            : upcoming.length
+              ? "Your next test is coming up. The Start button appears here when it opens."
+              : "Your assigned tests appear here."
+        }
+      />
 
       {rows.length === 0 && (
-        <EmptyState>
-          No tests assigned yet. Your tutor will assign tests to you. Check back here once they do.
+        <EmptyState icon={<ClipboardList className="h-6 w-6" />} title="No tests yet">
+          Your tutor hasn&apos;t assigned you a test yet. When they do, it will show up here.
         </EmptyState>
       )}
 
       {live.length > 0 && (
-        <Group title="Live now">
+        <Group title="Open now" count={live.length}>
           {live.map((r) => (
-            <Card key={r.test.id} className="flex flex-wrap items-center justify-between gap-4 border-emerald-200 p-5">
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="font-semibold text-stone-900">{r.test.title}</span>
-                  <Badge color="green">Live</Badge>
+            <Card key={r.test.id} className="overflow-hidden border-emerald-200">
+              <div className="h-1 bg-gradient-to-r from-emerald-400 to-brand-500" />
+              <div className="flex flex-wrap items-center justify-between gap-4 p-5">
+                <TestInfo r={r}>
+                  <Badge color="green" dot>Open</Badge>
                   {r.attempt?.status === "IN_PROGRESS" && <Badge color="amber">In progress</Badge>}
-                </div>
-                <div className="mt-1 text-sm text-stone-500">
-                  {formatDuration(r.test.durationMinutes)} · {r.questionCount} questions · {formatMarks(r.totalMarks)} marks · closes{" "}
-                  <LocalTime value={r.test.windowEnd} />
+                </TestInfo>
+                <div className="flex items-center gap-3">
+                  <span className="hidden text-xs text-stone-500 sm:block">
+                    Closes <LocalTime value={r.test.windowEnd} />
+                  </span>
+                  {r.attempt ? (
+                    <LinkButton href={`/student/attempts/${r.attempt.id}`}>
+                      <PlayCircle className="h-4 w-4" /> Resume
+                    </LinkButton>
+                  ) : (
+                    <LinkButton href={`/student/tests/${r.test.id}`}>
+                      <PlayCircle className="h-4 w-4" /> Start test
+                    </LinkButton>
+                  )}
                 </div>
               </div>
-              {r.attempt ? (
-                <LinkButton href={`/student/attempts/${r.attempt.id}`}>Resume test</LinkButton>
-              ) : (
-                <LinkButton href={`/student/tests/${r.test.id}`}>Start test</LinkButton>
-              )}
             </Card>
           ))}
         </Group>
       )}
 
       {upcoming.length > 0 && (
-        <Group title="Upcoming">
+        <Group title="Upcoming" count={upcoming.length}>
           {upcoming.map((r) => (
             <Card key={r.test.id} className="flex flex-wrap items-center justify-between gap-4 p-5">
-              <div>
-                <div className="font-semibold text-stone-900">{r.test.title}</div>
-                <div className="mt-1 text-sm text-stone-500">
-                  Opens <LocalTime value={r.test.windowStart} /> · {formatDuration(r.test.durationMinutes)} · {r.questionCount} questions
-                </div>
-              </div>
-              <div className="flex items-center gap-3">
-                <span className="text-sm text-stone-500">
-                  Starts in <CountdownRefresh to={r.test.windowStart} className="font-mono font-medium text-stone-800" />
-                </span>
-                <LinkButton href={`/student/tests/${r.test.id}`} variant="outline">View details</LinkButton>
-              </div>
+              <TestInfo r={r}>
+                <Badge color="sage">
+                  <CalendarClock className="h-3 w-3" /> <LocalTime value={r.test.windowStart} />
+                </Badge>
+              </TestInfo>
+              <StartGateCard
+                testId={r.test.id}
+                windowStart={r.test.windowStart.toISOString()}
+                windowEnd={r.test.windowEnd.toISOString()}
+                serverNow={serverNow}
+              />
             </Card>
           ))}
         </Group>
       )}
 
       {completed.length > 0 && (
-        <Group title="Completed">
+        <Group title="Completed" count={completed.length}>
           {completed.map((r) => (
             <Card key={r.test.id} className="flex flex-wrap items-center justify-between gap-4 p-5">
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="font-semibold text-stone-900">{r.test.title}</span>
-                  {r.attempt!.status === "AUTO_SUBMITTED" && <Badge color="amber">Auto-submitted</Badge>}
-                </div>
-                <div className="mt-1 text-sm text-stone-500">
-                  Submitted <LocalTime value={r.attempt!.submittedAt ?? r.attempt!.deadlineAt} />
-                </div>
-              </div>
+              <TestInfo r={r}>
+                {r.attempt!.status === "AUTO_SUBMITTED" ? <Badge color="amber">Auto-submitted</Badge> : <Badge color="brand">Submitted</Badge>}
+              </TestInfo>
               {r.test.resultsPublished ? (
                 <div className="flex items-center gap-4">
-                  <span className="text-lg font-semibold text-stone-900">
-                    {formatMarks(r.attempt!.totalScore)} <span className="text-sm font-normal text-stone-500">/ {formatMarks(r.totalMarks)}</span>
-                  </span>
-                  <LinkButton href={`/student/attempts/${r.attempt!.id}/result`} variant="outline">View result</LinkButton>
+                  <div className="text-right">
+                    <div className="text-[11px] uppercase tracking-wide text-stone-500">Score</div>
+                    <div className="text-lg font-semibold tabular-nums text-stone-900">
+                      {formatMarks(r.attempt!.totalScore)} <span className="text-sm font-normal text-stone-500">/ {formatMarks(r.totalMarks)}</span>
+                    </div>
+                  </div>
+                  <LinkButton href={`/student/attempts/${r.attempt!.id}/result`} variant="outline">
+                    <Award className="h-4 w-4" /> View result
+                  </LinkButton>
                 </div>
               ) : (
-                <Badge color="neutral">Awaiting results</Badge>
+                <span className="inline-flex items-center gap-1.5 text-sm text-stone-500">
+                  <Hourglass className="h-4 w-4" /> Awaiting results
+                </span>
               )}
             </Card>
           ))}
@@ -105,13 +128,12 @@ export default async function StudentDashboard() {
       )}
 
       {missed.length > 0 && (
-        <Group title="Missed">
+        <Group title="Missed" count={missed.length}>
           {missed.map((r) => (
-            <Card key={r.test.id} className="p-5 opacity-75">
-              <div className="font-semibold text-stone-900">{r.test.title}</div>
-              <div className="mt-1 text-sm text-stone-500">
-                Window closed <LocalTime value={r.test.windowEnd} />. Not attempted.
-              </div>
+            <Card key={r.test.id} className="p-5 opacity-70">
+              <TestInfo r={r}>
+                <Badge color="red">Not attempted</Badge>
+              </TestInfo>
             </Card>
           ))}
         </Group>
@@ -120,10 +142,36 @@ export default async function StudentDashboard() {
   );
 }
 
-function Group({ title, children }: { title: string; children: React.ReactNode }) {
+function TestInfo({ r, children }: { r: Row; children?: React.ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-semibold text-stone-900">{r.test.title}</span>
+        {children}
+      </div>
+      <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-stone-500">
+        <span className="flex items-center gap-1.5">
+          <Clock className="h-3.5 w-3.5" /> {formatDuration(r.test.durationMinutes)}
+        </span>
+        <span className="flex items-center gap-1.5">
+          <FileQuestion className="h-3.5 w-3.5" /> {r.questionCount} question{r.questionCount === 1 ? "" : "s"}
+        </span>
+        <span className="flex items-center gap-1.5">
+          <CheckCircle2 className="h-3.5 w-3.5" /> {formatMarks(r.totalMarks)} marks
+        </span>
+        <span className="text-xs font-medium text-sand-700">{shapeLabel(r, r.test.testType)}</span>
+      </div>
+    </div>
+  );
+}
+
+function Group({ title, count, children }: { title: string; count: number; children: React.ReactNode }) {
   return (
     <section className="mb-8">
-      <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-stone-500">{title}</h2>
+      <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-stone-500">
+        {title}
+        <span className="rounded-full bg-stone-200/70 px-2 py-0.5 text-xs font-medium text-stone-600">{count}</span>
+      </h2>
       <div className="space-y-3">{children}</div>
     </section>
   );

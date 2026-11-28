@@ -1,8 +1,6 @@
 import { notFound } from "next/navigation";
-import { CheckCircle2 } from "lucide-react";
-import { Card, LinkButton } from "@/components/ui";
-import { TestPlayer } from "@/components/test-player/test-player";
-import { ExitFullscreen } from "@/components/test-player/exit-fullscreen";
+import { TestRunner } from "@/components/test-player/test-runner";
+import { SubmittedView } from "@/components/test-player/submitted-view";
 import { requireStudent } from "@/lib/permissions";
 import { getPlayerState } from "@/lib/player-state";
 import { uuid } from "@/lib/validators";
@@ -17,24 +15,7 @@ export default async function AttemptPage({ params }: { params: Promise<{ attemp
   if (!state) notFound();
 
   if (state.status !== "IN_PROGRESS" || !state.current) {
-    return (
-      <div className="mx-auto max-w-lg">
-        <ExitFullscreen />
-        <Card className="p-8 text-center">
-          <CheckCircle2 className="mx-auto h-12 w-12 text-emerald-500" />
-          <h1 className="mt-4 text-xl font-semibold text-stone-900">Your test has been submitted</h1>
-          <p className="mt-2 text-sm text-stone-600">
-            {state.status === "AUTO_SUBMITTED"
-              ? "Time ran out, so your answers were submitted automatically."
-              : "Thanks! Your answers have been saved."}{" "}
-            Your tutor will publish the results once grading is done.
-          </p>
-          <LinkButton href="/student" className="mt-6">Back to my tests</LinkButton>
-        </Card>
-      </div>
-    );
+    return <SubmittedView auto={state.status === "AUTO_SUBMITTED"} />;
   }
-
-  // Remount the player whenever the section changes so its local state starts fresh.
-  return <TestPlayer key={`${state.current.sectionId}`} state={state} />;
+  return <TestRunner initial={state} />;
 }

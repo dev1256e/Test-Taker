@@ -18,7 +18,10 @@ import { answerInput, uuid } from "@/lib/validators";
 import { computeAttemptDeadline, computeSectionDeadline, GRACE_MS, windowState, withinGrace } from "@/lib/timing";
 import { finishCurrentSection, getOrderedSections, syncAttempt } from "@/lib/attempt-engine";
 import { DEFAULT_STARTER } from "@/lib/utils";
+import { getPlayerState, type PlayerState } from "@/lib/player-state";
 import { looksPasted } from "@/lib/integrity";
+
+const START_EARLY_MS = 3_000;
 
 type Result<T = object> = ({ ok: true } & T) | { ok: false; error: string; code?: "FINISHED" | "SECTION_ENDED" };
 
@@ -49,9 +52,11 @@ export async function startAttempt(testId: string): Promise<Result<{ attemptId: 
     .where(and(eq(attempts.testId, testId), eq(attempts.studentId, user.id)));
   if (existing) return { ok: true, attemptId: existing.id };
 
-  const now = new Date();
-  const ws = windowState(now, test.windowStart, test.windowEnd);
+  // Accept a start up to 3 s early (device clocks drift); the timer still begins at the window start.
+  const realNow = new Date();
+  const ws = windowState(new Date(realNow.getTime() + START_EARLY_MS), test.windowStart, test.windowEnd);
   if (ws === "UPCOMING") return { ok: false, error: "This test hasn't opened yet." };
+  const now = realNow < test.windowStart ? test.windowStart : realNow;
   if (ws === "CLOSED") return { ok: false, error: "The window for this test has closed." };
 
   const secs = await getOrderedSections(testId);
@@ -164,19 +169,30 @@ export async function saveAnswer(
   return { ok: true };
 }
 
-export async function finishSection(attemptId: string, sectionIndex: number): Promise<Result<{ status: string }>> {
+/** Student finishes the current section (or submits on the last one). Returns the next state directly. */
+export async function finishSection(
+  attemptId: string,
+  sectionIndex: number,
+): Promise<Result<{ status: string; state: PlayerState | null }>> {
   const user = await requireStudent();
   const own = await ownAttempt(attemptId, user.id);
   if (!own) return { ok: false, error: "Attempt not found" };
   if (!Number.isInteger(sectionIndex) || sectionIndex < 0) return { ok: false, error: "Invalid section" };
   const a = await finishCurrentSection(attemptId, sectionIndex);
-  revalidatePath(`/student/attempts/${attemptId}`);
-  revalidatePath("/student", "layout");
-  revalidatePath(`/tutor/tests/${own.testId}/results`);
-  return { ok: true, status: a?.status ?? "IN_PROGRESS" };
+  const state = await getPlayerState(attemptId, user.id);
+  return { ok: true, status: a?.status ?? "IN_PROGRESS", state };
 }
 
-/** Called by the client timer when a deadline passes. */
+/** Called by the client timer when a deadline passes: moves the attempt on and returns the new state. */
+export async function advanceAttempt(attemptId: string): Promise<Result<{ state: PlayerState | null }>> {
+  const user = await requireStudent();
+  const own = await ownAttempt(attemptId, user.id);
+  if (!own) return { ok: false, error: "Attempt not found" };
+  const state = await getPlayerState(attemptId, user.id); // syncs deadlines first
+  return { ok: true, state };
+}
+
+/** Lightweight status check (used as a fallback). */
 export async function syncMyAttempt(attemptId: string): Promise<Result<{ status: string; index: number }>> {
   const user = await requireStudent();
   const own = await ownAttempt(attemptId, user.id);

@@ -27,6 +27,9 @@ export default async function GradeAttemptPage({ params }: { params: Promise<{ a
   if (!data) notFound();
   const { attempt, test, student, events } = data;
   const finished = attempt.status !== "IN_PROGRESS";
+  const allQ = data.sections.flatMap((s) => s.questions.map((x) => x.question));
+  const hasMcq = allQ.some((q) => q.type === "MCQ");
+  const hasDsa = allQ.some((q) => q.type === "DSA");
 
   return (
     <div className="space-y-6">
@@ -50,8 +53,8 @@ export default async function GradeAttemptPage({ params }: { params: Promise<{ a
           <Card>
             <CardHeader className="font-medium">Score</CardHeader>
             <CardBody className="space-y-2 text-sm">
-              <Row label="MCQ (auto)" value={finished ? formatMarks(attempt.mcqScore) : "–"} />
-              <Row label="Coding" value={finished ? formatMarks(attempt.dsaScore) : "–"} />
+              {hasMcq && <Row label="MCQ (auto)" value={finished ? formatMarks(attempt.mcqScore) : "–"} />}
+              {hasDsa && <Row label="Coding" value={finished ? formatMarks(attempt.dsaScore) : "–"} />}
               <div className="border-t border-stone-100 pt-2">
                 <Row
                   label={<span className="font-semibold text-stone-900">Total</span>}

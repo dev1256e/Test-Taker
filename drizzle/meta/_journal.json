@@ -29,6 +29,13 @@
       "when": 1795842922924,
       "tag": "0003_integrity_and_rate_limits",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1795854908540,
+      "tag": "0004_test_type_and_instructions",
+      "breakpoints": true
     }
   ]
 }

@@ -10,6 +10,7 @@ import { firstError, questionInput, sectionInput, testInput, uuid } from "@/lib/
 import { isTestEditable, publishProblems } from "@/lib/test-validation";
 import { getTestQuestions } from "@/lib/attempt-engine";
 import { newId } from "@/lib/utils";
+import { allowsType } from "@/lib/test-shape";
 
 export type ActionResult = { ok: true } | { ok: false; error: string };
 
@@ -74,6 +75,15 @@ export async function updateTest(testId: string, input: unknown): Promise<Action
   return wrap(async () => {
     const test = await loadEditableTest(testId);
     const data = testInput.parse(input);
+    if (data.testType !== test.testType && data.testType !== "MIXED") {
+      // Can't switch to "MCQ only" while coding questions exist (and vice versa).
+      const qs = await getTestQuestions(testId);
+      const conflicting = qs.filter((q) => !allowsType(data.testType, q.type)).length;
+      if (conflicting) {
+        const what = data.testType === "MCQ" ? "coding" : "MCQ";
+        throw new Error(`Remove the ${conflicting} ${what} question${conflicting === 1 ? "" : "s"} before changing the test type.`);
+      }
+    }
     await db.update(tests).set({ ...data, updatedAt: new Date() }).where(eq(tests.id, test.id));
     await touch(test.id);
   })();
@@ -161,11 +171,20 @@ export async function deleteSection(sectionId: string): Promise<ActionResult> {
   })();
 }
 
+/** Writes a new order for sections/questions in one round trip (one transaction). */
+async function writeOrder(kind: "sections" | "questions", ids: string[]) {
+  if (!ids.length) return;
+  const stmts = ids.map((id, k) =>
+    kind === "sections"
+      ? db.update(sections).set({ order: k }).where(eq(sections.id, id))
+      : db.update(questions).set({ order: k }).where(eq(questions.id, id)),
+  );
+  await db.batch(stmts as unknown as Parameters<typeof db.batch>[0]);
+}
+
 async function renumberSections(testId: string) {
   const secs = await db.select({ id: sections.id }).from(sections).where(eq(sections.testId, testId)).orderBy(asc(sections.order));
-  for (let i = 0; i < secs.length; i++) {
-    await db.update(sections).set({ order: i }).where(eq(sections.id, secs[i].id));
-  }
+  await writeOrder("sections", secs.map((s) => s.id));
 }
 
 export async function moveSection(sectionId: string, dir: -1 | 1): Promise<ActionResult> {
@@ -178,9 +197,7 @@ export async function moveSection(sectionId: string, dir: -1 | 1): Promise<Actio
     const j = i + dir;
     if (i < 0 || j < 0 || j >= secs.length) return;
     [secs[i], secs[j]] = [secs[j], secs[i]];
-    for (let k = 0; k < secs.length; k++) {
-      await db.update(sections).set({ order: k }).where(eq(sections.id, secs[k].id));
-    }
+    await writeOrder("sections", secs.map((s) => s.id));
     await touch(testId);
   })();
 }
@@ -191,7 +208,9 @@ export async function addQuestion(sectionId: string, type: "MCQ" | "DSA"): Promi
   await requireTutor();
   return wrap(async () => {
     const testId = await testIdForSection(sectionId);
-    await loadEditableTest(testId);
+    const test = await loadEditableTest(testId);
+    if (!allowsType(test.testType, type))
+      throw new Error(test.testType === "MCQ" ? "This is an MCQ-only test." : "This is a coding-only test.");
     const [{ m }] = await db.select({ m: max(questions.order) }).from(questions).where(eq(questions.sectionId, sectionId));
     const order = (m ?? -1) + 1;
     if (type === "MCQ") {
@@ -258,9 +277,7 @@ export async function deleteQuestion(questionId: string): Promise<ActionResult> 
     await loadEditableTest(testId);
     await db.delete(questions).where(eq(questions.id, questionId));
     const rest = await db.select({ id: questions.id }).from(questions).where(eq(questions.sectionId, sectionId)).orderBy(asc(questions.order));
-    for (let i = 0; i < rest.length; i++) {
-      await db.update(questions).set({ order: i }).where(eq(questions.id, rest[i].id));
-    }
+    await writeOrder("questions", rest.map((q) => q.id));
     await touch(testId);
   })();
 }
@@ -275,9 +292,7 @@ export async function moveQuestion(questionId: string, dir: -1 | 1): Promise<Act
     const j = i + dir;
     if (i < 0 || j < 0 || j >= qs.length) return;
     [qs[i], qs[j]] = [qs[j], qs[i]];
-    for (let k = 0; k < qs.length; k++) {
-      await db.update(questions).set({ order: k }).where(eq(questions.id, qs[k].id));
-    }
+    await writeOrder("questions", qs.map((q) => q.id));
     await touch(testId);
   })();
 }

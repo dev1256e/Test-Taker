@@ -1,13 +1,21 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowDown, ArrowUp, Code2, ListChecks, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Clock, Code2, ListChecks, MoreHorizontal, Trash2 } from "lucide-react";
 import { addQuestion, deleteSection, moveSection, updateSection } from "@/actions/tests";
-import { Alert, Button, Card, Input, Label } from "@/components/ui";
+import { Badge, Button, Card, Input, Skeleton } from "@/components/ui";
+import {
+  ConfirmButton,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/overlays";
 import { useAction } from "@/components/use-action";
 import type { Question, Section } from "@/db/schema";
+import { allowsType, type TestType } from "@/lib/test-shape";
+import { cn, formatMarks } from "@/lib/utils";
 import { QuestionEditor } from "./question-editors";
-import { formatMarks } from "@/lib/utils";
 
 export function SectionCard({
   section,
@@ -15,97 +23,150 @@ export function SectionCard({
   count,
   questions,
   readOnly,
+  testType,
 }: {
   section: Section;
   index: number;
   count: number;
   questions: Question[];
   readOnly: boolean;
+  testType: TestType;
 }) {
-  const { run, pending, error } = useAction();
+  const single = count === 1;
+  const { run, pending } = useAction();
+  const adder = useAction();
+  const [adding, setAdding] = useState<null | "MCQ" | "DSA">(null);
   const [title, setTitle] = useState(section.title);
   const [timed, setTimed] = useState(section.durationMinutes != null);
   const [minutes, setMinutes] = useState(String(section.durationMinutes ?? 30));
-  const dirty =
-    title !== section.title ||
-    (timed ? Number(minutes) : null) !== section.durationMinutes;
-
+  const dirty = title !== section.title || (timed ? Number(minutes) : null) !== section.durationMinutes;
   const total = questions.reduce((s, q) => s + q.marks, 0);
 
+  // The question that was just added opens automatically.
+  const [lastCount] = useState(questions.length);
+  const newestId = questions.length > lastCount ? questions[questions.length - 1]?.id : null;
+
+  function add(type: "MCQ" | "DSA") {
+    setAdding(type);
+    adder.run(() => addQuestion(section.id, type), { onSuccess: () => setAdding(null), onError: () => setAdding(null) });
+  }
+
+  const canMcq = allowsType(testType, "MCQ");
+  const canDsa = allowsType(testType, "DSA");
+
   return (
-    <Card>
-      <div className="flex flex-wrap items-end gap-3 border-b border-stone-100 bg-stone-50 px-5 py-4">
-        <div className="w-full text-sm font-semibold text-stone-500 sm:w-auto sm:self-center">Section {index + 1}</div>
-        <fieldset disabled={readOnly} className="flex flex-1 flex-wrap items-end gap-3">
-          <div className="min-w-[200px] flex-1">
-            <Label>Section title</Label>
-            <Input value={title} onChange={(e) => setTitle(e.target.value)} />
-          </div>
+    <Card className="overflow-visible">
+      {/* Header */}
+      {single ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-100 px-5 py-4">
           <div>
-            <Label>Section timer</Label>
-            <div className="flex h-10 items-center gap-2">
-              <label className="flex items-center gap-1.5 text-sm">
-                <input type="checkbox" checked={timed} onChange={(e) => setTimed(e.target.checked)} className="h-4 w-4" />
-                Fixed time
-              </label>
-              {timed && (
-                <div className="flex items-center gap-1">
-                  <Input type="number" min={1} className="w-20" value={minutes} onChange={(e) => setMinutes(e.target.value)} />
-                  <span className="text-sm text-stone-500">min</span>
-                </div>
-              )}
-            </div>
+            <h2 className="text-[15px] font-semibold text-stone-900">Questions</h2>
+            <p className="text-xs text-stone-500">
+              {questions.length} question{questions.length === 1 ? "" : "s"} · {formatMarks(total)} marks · uses the full test time
+            </p>
           </div>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center gap-3 border-b border-stone-100 bg-stone-50/50 px-5 py-4">
+          <Badge color="brand">Section {index + 1}</Badge>
+          <fieldset disabled={readOnly} className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
+            <Input value={title} onChange={(e) => setTitle(e.target.value)} className="h-9 min-w-[180px] flex-1 font-medium" aria-label="Section title" />
+            <label className="flex h-9 items-center gap-2 rounded-lg border border-stone-200 bg-white px-3 text-sm text-stone-700">
+              <Clock className="h-4 w-4 text-stone-400" />
+              <input type="checkbox" checked={timed} onChange={(e) => setTimed(e.target.checked)} className="h-4 w-4 accent-brand-600" />
+              Fixed time
+              {timed && (
+                <>
+                  <input
+                    type="number"
+                    min={1}
+                    value={minutes}
+                    onChange={(e) => setMinutes(e.target.value)}
+                    className="w-14 rounded-md border border-stone-200 px-1.5 py-0.5 text-center tabular-nums focus:border-brand-500 focus:outline-none"
+                    aria-label="Section minutes"
+                  />
+                  <span className="text-stone-500">min</span>
+                </>
+              )}
+            </label>
+            {!readOnly && dirty && (
+              <Button
+                type="button"
+                size="sm"
+                loading={pending}
+                onClick={() => run(() => updateSection(section.id, { title, durationMinutes: timed ? Number(minutes) : null }), { successMessage: "Section saved" })}
+              >
+                Save
+              </Button>
+            )}
+          </fieldset>
+          <span className="text-xs text-stone-500">
+            {questions.length} Q · {formatMarks(total)} marks
+          </span>
           {!readOnly && (
-            <Button
-              type="button"
-              size="md"
-              variant={dirty ? "primary" : "outline"}
-              disabled={pending || !dirty}
-              onClick={() => run(() => updateSection(section.id, { title, durationMinutes: timed ? Number(minutes) : null }))}
-            >
-              {dirty ? "Save section" : "Saved"}
-            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="sm" className="px-2" aria-label="Section actions">
+                  <MoreHorizontal className="h-4 w-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent>
+                <DropdownMenuItem disabled={index === 0} onSelect={() => run(() => moveSection(section.id, -1))}>
+                  <ArrowUp className="h-4 w-4" /> Move section up
+                </DropdownMenuItem>
+                <DropdownMenuItem disabled={index === count - 1} onSelect={() => run(() => moveSection(section.id, 1))}>
+                  <ArrowDown className="h-4 w-4" /> Move section down
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           )}
-        </fieldset>
-        {!readOnly && (
-          <div className="flex items-center gap-1">
-            <Button type="button" variant="ghost" size="sm" disabled={pending || index === 0} onClick={() => run(() => moveSection(section.id, -1))} title="Move section up">
-              <ArrowUp className="h-4 w-4" />
-            </Button>
-            <Button type="button" variant="ghost" size="sm" disabled={pending || index === count - 1} onClick={() => run(() => moveSection(section.id, 1))} title="Move section down">
-              <ArrowDown className="h-4 w-4" />
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              disabled={pending}
-              title="Delete section"
-              onClick={() => confirm(`Delete "${section.title}" and all its questions?`) && run(() => deleteSection(section.id))}
+          {!readOnly && (
+            <ConfirmButton
+              title={`Delete "${section.title}"?`}
+              description={`This also deletes its ${questions.length} question${questions.length === 1 ? "" : "s"}.`}
+              confirmLabel="Delete section"
+              tone="danger"
+              onConfirm={() => new Promise<void>((resolve) => run(() => deleteSection(section.id), { successMessage: "Section deleted", onSuccess: resolve, onError: resolve }))}
             >
-              <Trash2 className="h-4 w-4 text-rose-600" />
-            </Button>
+              <Button variant="ghost" size="sm" className="px-2 text-stone-400 hover:text-rose-600" aria-label="Delete section">
+                <Trash2 className="h-4 w-4" />
+              </Button>
+            </ConfirmButton>
+          )}
+        </div>
+      )}
+
+      {/* Questions */}
+      <div className="space-y-3 p-4 sm:p-5">
+        {questions.length === 0 && !adding && (
+          <div className="rounded-xl border border-dashed border-stone-300 px-4 py-8 text-center text-sm text-stone-500">
+            No questions yet. Add your first one below.
           </div>
         )}
-      </div>
-      <div className="px-5 pt-2 text-xs text-stone-500">
-        {questions.length} question{questions.length === 1 ? "" : "s"} · {formatMarks(total)} marks ·{" "}
-        {section.durationMinutes != null ? `${section.durationMinutes} min fixed` : "no fixed time (uses remaining test time)"}
-      </div>
-      {error && <Alert tone="error" className="mx-5 mt-3">{error}</Alert>}
-      <div className="space-y-4 p-5">
         {questions.map((q, i) => (
-          <QuestionEditor key={q.id} q={q} index={i} count={questions.length} readOnly={readOnly} />
+          <QuestionEditor key={q.id} q={q} index={i} count={questions.length} readOnly={readOnly} defaultOpen={q.id === newestId} />
         ))}
+        {adding && (
+          <div className="flex items-center gap-3 rounded-xl border border-stone-200 px-4 py-3">
+            <Skeleton className="h-8 w-8" />
+            <div className="flex-1 space-y-2">
+              <Skeleton className="h-3.5 w-1/2" />
+              <Skeleton className="h-3 w-1/4" />
+            </div>
+          </div>
+        )}
         {!readOnly && (
-          <div className="flex flex-wrap gap-2">
-            <Button type="button" variant="outline" disabled={pending} onClick={() => run(() => addQuestion(section.id, "MCQ"))}>
-              <ListChecks className="h-4 w-4" /> Add MCQ
-            </Button>
-            <Button type="button" variant="outline" disabled={pending} onClick={() => run(() => addQuestion(section.id, "DSA"))}>
-              <Code2 className="h-4 w-4" /> Add coding question
-            </Button>
+          <div className={cn("flex flex-wrap gap-2", questions.length > 0 && "pt-1")}>
+            {canMcq && (
+              <Button type="button" variant="soft" onClick={() => add("MCQ")} disabled={adder.pending}>
+                <ListChecks className="h-4 w-4" /> Add MCQ
+              </Button>
+            )}
+            {canDsa && (
+              <Button type="button" variant="soft" onClick={() => add("DSA")} disabled={adder.pending}>
+                <Code2 className="h-4 w-4" /> Add coding problem
+              </Button>
+            )}
           </div>
         )}
       </div>

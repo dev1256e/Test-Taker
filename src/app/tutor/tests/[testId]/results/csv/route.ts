@@ -23,10 +23,15 @@ export async function GET(_req: Request, { params }: { params: Promise<{ testId:
 
   const [{ rows }, qs] = await Promise.all([loadResultsRows(testId), getTestQuestions(testId)]);
   const max = qs.reduce((s, q) => s + q.marks, 0);
+  const mixed = qs.some((q) => q.type === "MCQ") && qs.some((q) => q.type === "DSA");
+  const hasDsa = qs.some((q) => q.type === "DSA");
 
+  // Only include the MCQ/Coding split and grading status when they apply to this test.
   const header = [
     "Name", "Email", "Status", "Started at (UTC)", "Submitted at (UTC)",
-    "MCQ score", "Coding score", "Total", "Max marks", "Grading complete",
+    ...(mixed ? ["MCQ score", "Coding score"] : []),
+    "Total", "Max marks",
+    ...(hasDsa ? ["Grading complete"] : []),
     "Tab switches", "Fullscreen exits", "Blocked pastes", "Integrity flags",
   ];
   const lines = [header.map(csvCell).join(",")];
@@ -39,11 +44,10 @@ export async function GET(_req: Request, { params }: { params: Promise<{ testId:
         attempt ? attempt.status : "NOT_STARTED",
         attempt?.startedAt.toISOString() ?? "",
         attempt?.submittedAt?.toISOString() ?? "",
-        done ? attempt.mcqScore : "",
-        done ? attempt.dsaScore : "",
+        ...(mixed ? [done ? attempt.mcqScore : "", done ? attempt.dsaScore : ""] : []),
         done ? attempt.totalScore : "",
         max,
-        done ? (attempt.gradingComplete ? "yes" : "no") : "",
+        ...(hasDsa ? [done ? (attempt.gradingComplete ? "yes" : "no") : ""] : []),
         attempt?.tabSwitchCount ?? "",
         attempt?.fullscreenExitCount ?? "",
         attempt?.pasteBlockedCount ?? "",

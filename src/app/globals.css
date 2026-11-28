@@ -9,6 +9,8 @@
  *   Cream   #F5F0E6  (cream): page background
  */
 @theme {
+  --font-sans: "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+
   --color-brand-50: #eff4f1;
   --color-brand-100: #dbe7e0;
   --color-brand-200: #b8cfc1;
@@ -43,6 +45,32 @@
   --color-sand-900: #3b3221;
 
   --color-cream: #f5f0e6;
+  --color-surface: #fbf9f4;
+
+  --shadow-card: 0 1px 2px rgb(30 59 47 / 0.04), 0 1px 3px rgb(30 59 47 / 0.06);
+  --shadow-pop: 0 10px 30px -10px rgb(30 59 47 / 0.25), 0 4px 10px -6px rgb(30 59 47 / 0.15);
+
+  --animate-fade-in: fade-in 160ms ease-out;
+  --animate-slide-in: slide-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --animate-pop-in: pop-in 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --animate-shrink: shrink linear forwards;
+
+  @keyframes fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes slide-in {
+    from { opacity: 0; transform: translateX(24px); }
+    to { opacity: 1; transform: translateX(0); }
+  }
+  @keyframes pop-in {
+    from { opacity: 0; transform: translateY(4px) scale(0.98); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  @keyframes shrink {
+    from { transform: scaleX(1); }
+    to { transform: scaleX(0); }
+  }
 }
 
 :root {
@@ -53,10 +81,73 @@ html,
 body {
   background: var(--color-cream);
   color: #1c1917;
+  font-family: var(--font-sans);
+  font-feature-settings: "cv11", "ss01";
+  -webkit-font-smoothing: antialiased;
 }
 
 ::selection {
   background: var(--color-sand-200);
+}
+
+/* Slim, quiet scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(30 59 47 / 0.2) transparent;
+}
+
+/* Skeleton shimmer */
+.skeleton {
+  position: relative;
+  overflow: hidden;
+  background: rgb(30 59 47 / 0.07);
+  border-radius: 0.5rem;
+}
+.skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.55), transparent);
+  animation: shimmer 1.4s infinite;
+}
+@keyframes shimmer {
+  100% { transform: translateX(100%); }
+}
+
+/* Countdown bar on proctoring warnings */
+@keyframes shrink {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+
+/* Top navigation progress bar */
+@keyframes nav-progress {
+  0% { transform: scaleX(0); }
+  30% { transform: scaleX(0.45); }
+  70% { transform: scaleX(0.75); }
+  100% { transform: scaleX(0.92); }
+}
+
+/* Calendar (react-day-picker) in brand colours */
+/* (colour/size variables are set inline on the calendar in date-time-picker.tsx) */
+.rdp-root .rdp-chevron {
+  fill: var(--color-brand-600);
+}
+.rdp-root .rdp-selected .rdp-day_button {
+  background: var(--color-brand-600);
+  color: white;
+  font-weight: 600;
+}
+.rdp-root .rdp-day_button {
+  border-radius: 0.6rem;
+}
+.rdp-root .rdp-day_button:hover:not([disabled]) {
+  background: var(--color-brand-50);
+}
+.rdp-root .rdp-caption_label {
+  font-weight: 600;
+  font-size: 0.95rem;
 }
 
 /* While a test is running, discourage text selection outside inputs/editor. */
@@ -69,4 +160,11 @@ body {
 .no-select .monaco-editor {
   user-select: text;
   -webkit-user-select: text;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }

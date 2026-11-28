@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Bookmark, CheckCircle2, ChevronLeft, ChevronRight, Clock, Loader2, Lock, TriangleAlert } from "lucide-react";
-import { finishSection, saveAnswer, syncMyAttempt } from "@/actions/attempts";
+import { Bookmark, CheckCircle2, ChevronLeft, ChevronRight, Clock, Loader2, Lock, PanelLeftClose, PanelLeftOpen, TriangleAlert } from "lucide-react";
+import { advanceAttempt, finishSection, saveAnswer } from "@/actions/attempts";
 import { CodeEditor } from "@/components/code-editor";
 import { Markdown } from "@/components/markdown";
 import { Countdown } from "@/components/local-time";
@@ -31,12 +31,18 @@ function isAnswered(q: StudentQuestion, a: StudentAnswer | undefined) {
   return code.length > 0 && code !== starterFor(q, a.language).trim();
 }
 
-export function TestPlayer({ state }: { state: PlayerState }) {
+export function TestPlayer({ state, onState }: { state: PlayerState; onState: (next: PlayerState) => void }) {
   const router = useRouter();
   const current = state.current!;
   const questions = current.questions;
   const sectionIdx = state.currentSectionIndex;
   const isLastSection = sectionIdx === state.sections.length - 1;
+  const singleSection = state.sections.length === 1;
+  const singleQuestion = questions.length === 1;
+  const allCoding = questions.every((x) => x.type === "DSA");
+  // Coding-only sections start with the sidebar collapsed so the editor gets the full width.
+  const [sidebarOpen, setSidebarOpen] = useState(!allCoding);
+  const showSidebar = !singleQuestion || !singleSection;
 
   const [offset, setOffset] = useState(0);
   useEffect(() => setOffset(Date.parse(state.serverNow) - Date.now()), [state.serverNow]);
@@ -58,15 +64,24 @@ export function TestPlayer({ state }: { state: PlayerState }) {
   const inflight = useRef<Promise<unknown>>(Promise.resolve());
   const stopped = useRef(false);
 
+  /** True if the server's state has moved past this section (or finished). */
+  const moved = useCallback(
+    (s: PlayerState | null | undefined): s is PlayerState =>
+      !!s && (s.status !== "IN_PROGRESS" || s.currentSectionIndex !== sectionIdx),
+    [sectionIdx],
+  );
+
+  // One round trip: the server advances the attempt and returns the next section directly.
   const handleEnded = useCallback(
     async (kind: "section" | "test") => {
       if (stopped.current) return;
       stopped.current = true;
       setEnded(kind);
-      await syncMyAttempt(state.attemptId).catch(() => {});
-      router.refresh();
+      const res = await advanceAttempt(state.attemptId).catch(() => null);
+      if (res?.ok && moved(res.state)) onState(res.state);
+      // otherwise the retry effect below keeps trying (e.g. device clock slightly ahead)
     },
-    [router, state.attemptId],
+    [state.attemptId, moved, onState],
   );
 
   // Heartbeat + proctoring events. If the server says the section/test moved on, follow it.
@@ -125,17 +140,19 @@ export function TestPlayer({ state }: { state: PlayerState }) {
     await inflight.current.catch(() => {});
   }, [sendOne]);
 
-  // If the server hadn't reached the deadline yet (small clock skew), keep nudging it
-  // until the section actually changes (this component remounts when it does).
+  // If the server hadn't reached the deadline yet (small clock skew) or the network blipped,
+  // keep asking until the section actually changes (this component remounts when it does).
   useEffect(() => {
     if (!ended) return;
-    const id = setInterval(() => {
-      void syncMyAttempt(state.attemptId)
-        .catch(() => {})
-        .then(() => router.refresh());
-    }, 3000);
+    let tries = 0;
+    const id = setInterval(async () => {
+      tries++;
+      const res = await advanceAttempt(state.attemptId).catch(() => null);
+      if (res?.ok && moved(res.state)) onState(res.state);
+      else if (tries % 5 === 0) router.refresh(); // last-resort full reload of the page data
+    }, 1500);
     return () => clearInterval(id);
-  }, [ended, router, state.attemptId]);
+  }, [ended, router, state.attemptId, moved, onState]);
 
   // Save before the page is hidden/closed.
   useEffect(() => {
@@ -180,7 +197,7 @@ export function TestPlayer({ state }: { state: PlayerState }) {
       return;
     }
     setEnded(isLastSection ? "test" : "section");
-    router.refresh();
+    if (moved(res.state)) onState(res.state);
   }
 
   const unanswered = questions.filter((q) => !isAnswered(q, answers[q.id])).length;
@@ -199,7 +216,9 @@ export function TestPlayer({ state }: { state: PlayerState }) {
             <div className="min-w-0 flex-1">
               <div className="truncate font-semibold text-stone-900">{state.testTitle}</div>
               <div className="truncate text-xs text-stone-500">
-                Section {sectionIdx + 1} of {state.sections.length} · {current.title}
+                {singleSection
+                  ? `${questions.length} question${questions.length === 1 ? "" : "s"}`
+                  : `Section ${sectionIdx + 1} of ${state.sections.length} · ${current.title}`}
               </div>
             </div>
             <Button
@@ -222,7 +241,7 @@ export function TestPlayer({ state }: { state: PlayerState }) {
             </div>
           </div>
           {/* Question strip for phones (the sidebar is hidden there) */}
-          <div className="-mx-3 mt-1 flex gap-1.5 overflow-x-auto px-3 py-1.5 md:hidden">
+          <div className={cn("-mx-3 mt-1 flex gap-1.5 overflow-x-auto px-3 py-1.5 md:hidden", singleQuestion && "hidden")}>
             {questions.map((qq, i) => {
               const ans = answers[qq.id];
               return (
@@ -245,9 +264,27 @@ export function TestPlayer({ state }: { state: PlayerState }) {
         </header>
 
         <div className="flex min-h-0 flex-1">
-          {/* Sidebar */}
-          <aside className="hidden w-60 shrink-0 flex-col gap-5 overflow-y-auto border-r border-stone-200 bg-white p-4 md:flex">
-            <div>
+          {/* Sidebar (collapsible; hidden entirely for a single-question test) */}
+          {showSidebar && !sidebarOpen && (
+            <button
+              onClick={() => setSidebarOpen(true)}
+              className="hidden w-10 shrink-0 flex-col items-center gap-2 border-r border-stone-200 bg-white pt-3 text-stone-400 hover:text-stone-700 md:flex"
+              aria-label="Show question list"
+              title="Show question list"
+            >
+              <PanelLeftOpen className="h-5 w-5" />
+              <span className="text-xs font-semibold [writing-mode:vertical-rl]">Questions</span>
+            </button>
+          )}
+          <aside className={cn("hidden w-60 shrink-0 flex-col gap-5 overflow-y-auto border-r border-stone-200 bg-white p-4", showSidebar && sidebarOpen && "md:flex")}>
+            <button
+              onClick={() => setSidebarOpen(false)}
+              className="-mb-2 flex items-center gap-1.5 self-end rounded-md px-1.5 py-1 text-xs text-stone-400 hover:bg-stone-100 hover:text-stone-700"
+              aria-label="Hide question list"
+            >
+              <PanelLeftClose className="h-4 w-4" /> Hide
+            </button>
+            <div className={cn(singleSection && "hidden")}>
               <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-stone-500">Sections</div>
               <ol className="space-y-1">
                 {state.sections.map((s, i) => (
@@ -267,7 +304,7 @@ export function TestPlayer({ state }: { state: PlayerState }) {
                 ))}
               </ol>
             </div>
-            <div>
+            <div className={cn(singleQuestion && "hidden")}>
               <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-stone-500">Questions</div>
               <div className="grid grid-cols-5 gap-1.5">
                 {questions.map((qq, i) => {
@@ -332,7 +369,7 @@ export function TestPlayer({ state }: { state: PlayerState }) {
             )}
 
             {/* Footer nav */}
-            {q && (
+            {q && !singleQuestion && (
               <footer className="flex h-14 shrink-0 items-center justify-between gap-2 border-t border-stone-200 bg-white px-3 sm:gap-3 sm:px-4">
                 <Button variant="outline" onClick={() => goTo(active - 1)} disabled={active === 0} aria-label="Previous question">
                   <ChevronLeft className="h-4 w-4" /> <span className="hidden sm:inline">Previous</span>

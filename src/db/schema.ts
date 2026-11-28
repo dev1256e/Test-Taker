@@ -15,6 +15,8 @@ import {
 
 export const roleEnum = pgEnum("role", ["TUTOR", "STUDENT"]);
 export const testStatusEnum = pgEnum("test_status", ["DRAFT", "PUBLISHED"]);
+/** MIXED = MCQ + coding, MCQ = MCQ only, DSA = coding only. */
+export const testTypeEnum = pgEnum("test_type", ["MIXED", "MCQ", "DSA"]);
 export const questionTypeEnum = pgEnum("question_type", ["MCQ", "DSA"]);
 export const attemptStatusEnum = pgEnum("attempt_status", [
   "IN_PROGRESS",
@@ -61,7 +63,12 @@ export const tests = pgTable("tests", {
   id: uuid("id").primaryKey().defaultRandom(),
   title: text("title").notNull(),
   description: text("description").notNull().default(""),
+  /** Tutor's own extra notes (markdown), shown after the standard instructions. */
   instructions: text("instructions").notNull().default(""),
+  testType: testTypeEnum("test_type").notNull().default("MIXED"),
+  /** Ids of the standard instruction points ticked by the tutor (see lib/instructions.ts). */
+  instructionPoints: jsonb("instruction_points").$type<string[]>().notNull().default([]),
+  instructionPreset: text("instruction_preset").notNull().default("standard"),
   durationMinutes: integer("duration_minutes").notNull(),
   windowStart: ts("window_start").notNull(),
   windowEnd: ts("window_end").notNull(),

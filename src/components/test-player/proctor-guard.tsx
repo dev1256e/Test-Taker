@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Maximize, ShieldAlert } from "lucide-react";
+import { AppWindow, ClipboardX, Maximize, Minimize, ShieldAlert, X } from "lucide-react";
 import { Button } from "@/components/ui";
+import { cn } from "@/lib/utils";
 
 export type ProctorEventType = "TAB_HIDDEN" | "FULLSCREEN_EXIT" | "PASTE_BLOCKED";
 type EventType = ProctorEventType;
@@ -26,20 +27,23 @@ export function ProctorGuard({
 }) {
   const [isFs, setIsFs] = useState(true);
   const [supported, setSupported] = useState(true);
-  const [warning, setWarning] = useState<string | null>(null);
+  const [warnings, setWarnings] = useState<Warning[]>([]);
   const last = useRef<Record<EventType, number>>({ TAB_HIDDEN: 0, FULLSCREEN_EXIT: 0, PASTE_BLOCKED: 0 });
   const away = useRef(false);
 
   const log = useCallback(
-    (type: EventType, message: string) => {
+    (type: EventType, _message?: string) => {
       const now = Date.now();
       if (now - last.current[type] < 1500) return; // de-duplicate bursts
       last.current[type] = now;
-      setWarning(message);
+      warningCounts[type] += 1;
+      const total = warningCounts.TAB_HIDDEN + warningCounts.FULLSCREEN_EXIT + warningCounts.PASTE_BLOCKED;
+      setWarnings((ws) => [...ws.filter((w) => w.type !== type).slice(-2), { id: now, type, total }]);
       onEvent(type);
     },
     [onEvent],
   );
+  const dismiss = useCallback((id: number) => setWarnings((ws) => ws.filter((w) => w.id !== id)), []);
 
   useEffect(() => {
     if (onPasteBlockedRef) onPasteBlockedRef.current = () => log("PASTE_BLOCKED", "Pasting is disabled during the test. This attempt was recorded.");
@@ -115,24 +119,18 @@ export function ProctorGuard({
     };
   }, [log]);
 
-  useEffect(() => {
-    if (!warning) return;
-    const t = setTimeout(() => setWarning(null), 5000);
-    return () => clearTimeout(t);
-  }, [warning]);
-
   const enterFs = () => {
     document.documentElement.requestFullscreen?.().catch(() => setSupported(false));
   };
 
   return (
     <div className="no-select">
-      {warning && (
-        <div className="fixed left-1/2 top-3 z-[60] flex -transtone-x-1/2 items-center gap-2 rounded-lg bg-amber-500 px-4 py-2 text-sm font-medium text-white shadow-lg">
-          <ShieldAlert className="h-4 w-4" />
-          {warning}
-        </div>
-      )}
+      {/* Big, unmissable warnings in the top-right corner */}
+      <div className="pointer-events-none fixed right-3 top-3 z-[95] flex w-[min(400px,calc(100vw-1.5rem))] flex-col gap-3 sm:right-5 sm:top-5" aria-live="assertive">
+        {warnings.map((w) => (
+          <WarningCard key={w.id} warning={w} onDone={() => dismiss(w.id)} />
+        ))}
+      </div>
       {supported && !isFs && (
         <div className="fixed inset-0 z-[55] flex items-center justify-center bg-stone-900/95 p-6 text-center text-white">
           <div className="max-w-md">
@@ -148,6 +146,72 @@ export function ProctorGuard({
         </div>
       )}
       {children}
+    </div>
+  );
+}
+
+// ---------- warning cards ----------
+
+type Warning = { id: number; type: EventType; total: number };
+
+/** Kept for the whole page so counts continue across sections. */
+const warningCounts: Record<EventType, number> = { TAB_HIDDEN: 0, FULLSCREEN_EXIT: 0, PASTE_BLOCKED: 0 };
+
+const WARNING_COPY: Record<EventType, { title: string; body: string; tone: "red" | "amber"; Icon: typeof ShieldAlert }> = {
+  TAB_HIDDEN: { title: "Tab switch detected", body: "You left the test window. Stay on this page until you submit.", tone: "red", Icon: AppWindow },
+  FULLSCREEN_EXIT: { title: "Fullscreen exited", body: "Return to fullscreen to continue your test.", tone: "red", Icon: Minimize },
+  PASTE_BLOCKED: { title: "Paste blocked", body: "Copy and paste are disabled during the test.", tone: "amber", Icon: ClipboardX },
+};
+
+const SHOW_MS = 6500;
+
+function WarningCard({ warning, onDone }: { warning: Warning; onDone: () => void }) {
+  const copy = WARNING_COPY[warning.type];
+  const [visible, setVisible] = useState(() => typeof document === "undefined" || document.visibilityState === "visible");
+
+  // Start the countdown only once the student can actually see it (e.g. after returning to the tab).
+  useEffect(() => {
+    if (visible) return;
+    const on = () => document.visibilityState === "visible" && setVisible(true);
+    document.addEventListener("visibilitychange", on);
+    return () => document.removeEventListener("visibilitychange", on);
+  }, [visible]);
+  useEffect(() => {
+    if (!visible) return;
+    const t = setTimeout(onDone, SHOW_MS);
+    return () => clearTimeout(t);
+  }, [visible, onDone]);
+
+  const red = copy.tone === "red";
+  return (
+    <div
+      role="alert"
+      className={cn(
+        "pointer-events-auto overflow-hidden rounded-2xl border-2 bg-white shadow-2xl animate-slide-in",
+        red ? "border-rose-500" : "border-amber-400",
+      )}
+    >
+      <div className="flex gap-4 p-4">
+        <div className={cn("flex h-12 w-12 shrink-0 items-center justify-center rounded-xl", red ? "bg-rose-100 text-rose-600" : "bg-amber-100 text-amber-600")}>
+          <copy.Icon className="h-7 w-7" />
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className={cn("text-lg font-bold leading-tight", red ? "text-rose-700" : "text-amber-800")}>{copy.title}</div>
+          <p className="mt-1 text-[15px] leading-snug text-stone-700">{copy.body}</p>
+          <div className="mt-2 flex items-center gap-1.5 text-sm font-semibold text-stone-900">
+            <ShieldAlert className="h-4 w-4" /> Warning #{warning.total} · your tutor can see this
+          </div>
+        </div>
+        <button onClick={onDone} className="self-start rounded-md p-1 text-stone-400 hover:bg-stone-100 hover:text-stone-700" aria-label="Dismiss">
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+      <div className="h-1 bg-stone-100">
+        <div
+          className={cn("h-full origin-left", red ? "bg-rose-500" : "bg-amber-400")}
+          style={visible ? { animation: `shrink ${SHOW_MS}ms linear forwards` } : undefined}
+        />
+      </div>
     </div>
   );
 }

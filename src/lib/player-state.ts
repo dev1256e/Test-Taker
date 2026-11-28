@@ -1,9 +1,7 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import {
   answers,
-  attempts,
-  questions,
   sectionAttempts,
   tests,
   type DsaExample,
@@ -11,7 +9,7 @@ import {
   type McqOption,
   type StarterCode,
 } from "@/db/schema";
-import { getOrderedSections, syncAttempt } from "./attempt-engine";
+import { getOrderedSections, getTestQuestions, syncAttempt } from "./attempt-engine";
 
 /** What a student is allowed to see about a question during a test (no answers!). */
 export type StudentQuestion = {
@@ -50,21 +48,18 @@ export type PlayerState = {
 
 /** Loads (and lazily advances) an attempt owned by `studentId`. Returns null if not theirs. */
 export async function getPlayerState(attemptId: string, studentId: string): Promise<PlayerState | null> {
-  const [own] = await db
-    .select({ id: attempts.id })
-    .from(attempts)
-    .where(and(eq(attempts.id, attemptId), eq(attempts.studentId, studentId)));
-  if (!own) return null;
-
   const attempt = await syncAttempt(attemptId);
-  if (!attempt) return null;
+  // Ownership check (nothing about someone else's attempt is ever returned).
+  if (!attempt || attempt.studentId !== studentId) return null;
 
-  const [test] = await db.select({ id: tests.id, title: tests.title }).from(tests).where(eq(tests.id, attempt.testId));
-  const secs = await getOrderedSections(attempt.testId);
-  const secIds = secs.map((s) => s.id);
-  const allQ = secIds.length
-    ? await db.select().from(questions).where(inArray(questions.sectionId, secIds))
-    : [];
+  // Everything else in one parallel round trip.
+  const [[test], secs, allQ, sas, allAnswers] = await Promise.all([
+    db.select({ id: tests.id, title: tests.title }).from(tests).where(eq(tests.id, attempt.testId)),
+    getOrderedSections(attempt.testId),
+    getTestQuestions(attempt.testId),
+    db.select().from(sectionAttempts).where(eq(sectionAttempts.attemptId, attemptId)),
+    attempt.status === "IN_PROGRESS" ? db.select().from(answers).where(eq(answers.attemptId, attemptId)) : Promise.resolve([]),
+  ]);
 
   const idx = attempt.currentSectionIndex;
   const inProgress = attempt.status === "IN_PROGRESS";
@@ -74,10 +69,7 @@ export async function getPlayerState(attemptId: string, studentId: string): Prom
   let answerMap: PlayerState["answers"] = {};
 
   if (currentSec) {
-    const [sa] = await db
-      .select()
-      .from(sectionAttempts)
-      .where(and(eq(sectionAttempts.attemptId, attemptId), eq(sectionAttempts.sectionId, currentSec.id)));
+    const sa = sas.find((s) => s.sectionId === currentSec.id);
     const qs = allQ
       .filter((q) => q.sectionId === currentSec.id)
       .sort((a, b) => a.order - b.order)
@@ -100,13 +92,8 @@ export async function getPlayerState(attemptId: string, studentId: string): Prom
       deadlineAt: (sa?.deadlineAt ?? attempt.deadlineAt).toISOString(),
       questions: qs,
     };
-    const qIds = qs.map((q) => q.id);
-    const ans = qIds.length
-      ? await db
-          .select()
-          .from(answers)
-          .where(and(eq(answers.attemptId, attemptId), inArray(answers.questionId, qIds)))
-      : [];
+    const qIds = new Set(qs.map((q) => q.id));
+    const ans = allAnswers.filter((a) => qIds.has(a.questionId));
     answerMap = Object.fromEntries(
       ans.map((a) => [
         a.questionId,
