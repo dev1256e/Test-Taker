@@ -1,0 +1,72 @@
+@import "tailwindcss";
+@plugin "@tailwindcss/typography";
+
+/*
+ * Brand theme
+ *   Forest  #1E3B2F  (brand-600): primary actions, header
+ *   Sage    #7F8C6A  (sage-500): secondary accents
+ *   Sand    #C8B48A  (sand-400): highlights
+ *   Cream   #F5F0E6  (cream): page background
+ */
+@theme {
+  --color-brand-50: #eff4f1;
+  --color-brand-100: #dbe7e0;
+  --color-brand-200: #b8cfc1;
+  --color-brand-300: #8daf9b;
+  --color-brand-400: #5f8571;
+  --color-brand-500: #3a6150;
+  --color-brand-600: #1e3b2f;
+  --color-brand-700: #183026;
+  --color-brand-800: #12251d;
+  --color-brand-900: #0c1913;
+
+  --color-sage-50: #f4f5f0;
+  --color-sage-100: #e7eadf;
+  --color-sage-200: #d0d6c2;
+  --color-sage-300: #b3bc9f;
+  --color-sage-400: #98a383;
+  --color-sage-500: #7f8c6a;
+  --color-sage-600: #667155;
+  --color-sage-700: #505943;
+  --color-sage-800: #3c4332;
+  --color-sage-900: #292e22;
+
+  --color-sand-50: #faf7f0;
+  --color-sand-100: #f3ecdc;
+  --color-sand-200: #e8dbbf;
+  --color-sand-300: #dac9a3;
+  --color-sand-400: #c8b48a;
+  --color-sand-500: #b49c6c;
+  --color-sand-600: #967f52;
+  --color-sand-700: #76633f;
+  --color-sand-800: #574a30;
+  --color-sand-900: #3b3221;
+
+  --color-cream: #f5f0e6;
+}
+
+:root {
+  color-scheme: light;
+}
+
+html,
+body {
+  background: var(--color-cream);
+  color: #1c1917;
+}
+
+::selection {
+  background: var(--color-sand-200);
+}
+
+/* While a test is running, discourage text selection outside inputs/editor. */
+.no-select {
+  user-select: none;
+  -webkit-user-select: none;
+}
+.no-select input,
+.no-select textarea,
+.no-select .monaco-editor {
+  user-select: text;
+  -webkit-user-select: text;
+}

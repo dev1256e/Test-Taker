@@ -1,0 +1,180 @@
+"use server";
+
+import { and, eq, sql } from "drizzle-orm";
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { db } from "@/db";
+import {
+  answers,
+  attempts,
+  proctorEvents,
+  questions,
+  sectionAttempts,
+  testAssignments,
+  tests,
+} from "@/db/schema";
+import { requireStudent } from "@/lib/permissions";
+import { answerInput, uuid } from "@/lib/validators";
+import { computeAttemptDeadline, computeSectionDeadline, GRACE_MS, windowState, withinGrace } from "@/lib/timing";
+import { finishCurrentSection, getOrderedSections, syncAttempt } from "@/lib/attempt-engine";
+
+type Result<T = object> = ({ ok: true } & T) | { ok: false; error: string; code?: "FINISHED" | "SECTION_ENDED" };
+
+async function ownAttempt(attemptId: string, studentId: string) {
+  if (!uuid.safeParse(attemptId).success) return null;
+  const [a] = await db
+    .select()
+    .from(attempts)
+    .where(and(eq(attempts.id, attemptId), eq(attempts.studentId, studentId)));
+  return a ?? null;
+}
+
+export async function startAttempt(testId: string): Promise<Result<{ attemptId: string }>> {
+  const user = await requireStudent();
+  if (!uuid.safeParse(testId).success) return { ok: false, error: "Invalid test" };
+
+  const [row] = await db
+    .select({ test: tests })
+    .from(testAssignments)
+    .innerJoin(tests, eq(testAssignments.testId, tests.id))
+    .where(and(eq(testAssignments.testId, testId), eq(testAssignments.studentId, user.id)));
+  const test = row?.test;
+  if (!test || test.status !== "PUBLISHED") return { ok: false, error: "This test is not available to you." };
+
+  const [existing] = await db
+    .select({ id: attempts.id })
+    .from(attempts)
+    .where(and(eq(attempts.testId, testId), eq(attempts.studentId, user.id)));
+  if (existing) return { ok: true, attemptId: existing.id };
+
+  const now = new Date();
+  const ws = windowState(now, test.windowStart, test.windowEnd);
+  if (ws === "UPCOMING") return { ok: false, error: "This test hasn't opened yet." };
+  if (ws === "CLOSED") return { ok: false, error: "The window for this test has closed." };
+
+  const secs = await getOrderedSections(testId);
+  if (!secs.length) return { ok: false, error: "This test has no sections." };
+
+  const deadlineAt = computeAttemptDeadline(now, test.durationMinutes, test.windowEnd);
+  const inserted = await db
+    .insert(attempts)
+    .values({ testId, studentId: user.id, startedAt: now, deadlineAt })
+    .onConflictDoNothing()
+    .returning({ id: attempts.id });
+
+  let attemptId = inserted[0]?.id;
+  if (!attemptId) {
+    const [again] = await db
+      .select({ id: attempts.id })
+      .from(attempts)
+      .where(and(eq(attempts.testId, testId), eq(attempts.studentId, user.id)));
+    attemptId = again.id;
+  } else {
+    await db
+      .insert(sectionAttempts)
+      .values({
+        attemptId,
+        sectionId: secs[0].id,
+        startedAt: now,
+        deadlineAt: computeSectionDeadline(now, secs[0].durationMinutes, deadlineAt),
+      })
+      .onConflictDoNothing();
+  }
+  revalidatePath("/student", "layout");
+  revalidatePath(`/tutor/tests/${testId}/results`);
+  return { ok: true, attemptId };
+}
+
+export async function saveAnswer(
+  attemptId: string,
+  questionId: string,
+  input: z.input<typeof answerInput>,
+): Promise<Result> {
+  const user = await requireStudent();
+  const own = await ownAttempt(attemptId, user.id);
+  if (!own) return { ok: false, error: "Attempt not found" };
+  if (!uuid.safeParse(questionId).success) return { ok: false, error: "Invalid question" };
+  const parsed = answerInput.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "Invalid answer" };
+
+  const now = new Date();
+  // Sync as of (now - grace) so a save that is a few seconds late still lands in its section.
+  const attempt = await syncAttempt(attemptId, new Date(now.getTime() - GRACE_MS));
+  if (!attempt || attempt.status !== "IN_PROGRESS")
+    return { ok: false, error: "This test has been submitted.", code: "FINISHED" };
+
+  const secs = await getOrderedSections(attempt.testId);
+  const current = secs[attempt.currentSectionIndex];
+  const [q] = await db.select().from(questions).where(eq(questions.id, questionId));
+  if (!q || !current || q.sectionId !== current.id)
+    return { ok: false, error: "This section has ended.", code: "SECTION_ENDED" };
+
+  const [sa] = await db
+    .select()
+    .from(sectionAttempts)
+    .where(and(eq(sectionAttempts.attemptId, attemptId), eq(sectionAttempts.sectionId, current.id)));
+  if (!sa || sa.endedAt || !withinGrace(now, sa.deadlineAt) || !withinGrace(now, attempt.deadlineAt))
+    return { ok: false, error: "This section has ended.", code: "SECTION_ENDED" };
+
+  const data = parsed.data;
+  const set: Partial<typeof answers.$inferInsert> = { updatedAt: now };
+  if (data.markedForReview !== undefined) set.markedForReview = data.markedForReview;
+
+  if (q.type === "MCQ" && data.selectedOptionIds !== undefined) {
+    const valid = new Set(q.options.map((o) => o.id));
+    let picked = Array.from(new Set(data.selectedOptionIds.filter((id) => valid.has(id))));
+    if (!q.multiSelect) picked = picked.slice(0, 1);
+    set.selectedOptionIds = picked;
+  }
+  if (q.type === "DSA") {
+    if (data.code !== undefined) set.code = data.code;
+    if (data.language !== undefined) set.language = data.language;
+  }
+
+  await db
+    .insert(answers)
+    .values({ attemptId, questionId, ...set })
+    .onConflictDoUpdate({ target: [answers.attemptId, answers.questionId], set });
+  return { ok: true };
+}
+
+export async function finishSection(attemptId: string, sectionIndex: number): Promise<Result<{ status: string }>> {
+  const user = await requireStudent();
+  const own = await ownAttempt(attemptId, user.id);
+  if (!own) return { ok: false, error: "Attempt not found" };
+  if (!Number.isInteger(sectionIndex) || sectionIndex < 0) return { ok: false, error: "Invalid section" };
+  const a = await finishCurrentSection(attemptId, sectionIndex);
+  revalidatePath(`/student/attempts/${attemptId}`);
+  revalidatePath("/student", "layout");
+  revalidatePath(`/tutor/tests/${own.testId}/results`);
+  return { ok: true, status: a?.status ?? "IN_PROGRESS" };
+}
+
+/** Called by the client timer when a deadline passes. */
+export async function syncMyAttempt(attemptId: string): Promise<Result<{ status: string; index: number }>> {
+  const user = await requireStudent();
+  const own = await ownAttempt(attemptId, user.id);
+  if (!own) return { ok: false, error: "Attempt not found" };
+  const a = await syncAttempt(attemptId);
+  return { ok: true, status: a?.status ?? own.status, index: a?.currentSectionIndex ?? own.currentSectionIndex };
+}
+
+const proctorType = z.enum(["TAB_HIDDEN", "FULLSCREEN_EXIT", "PASTE_BLOCKED"]);
+
+export async function logProctorEvent(attemptId: string, type: z.infer<typeof proctorType>): Promise<Result> {
+  const user = await requireStudent();
+  const own = await ownAttempt(attemptId, user.id);
+  if (!own || own.status !== "IN_PROGRESS") return { ok: false, error: "Not active" };
+  const t = proctorType.safeParse(type);
+  if (!t.success) return { ok: false, error: "Invalid event" };
+
+  await db.insert(proctorEvents).values({ attemptId, type: t.data });
+  const col =
+    t.data === "TAB_HIDDEN"
+      ? { tabSwitchCount: sql`${attempts.tabSwitchCount} + 1` }
+      : t.data === "FULLSCREEN_EXIT"
+        ? { fullscreenExitCount: sql`${attempts.fullscreenExitCount} + 1` }
+        : { pasteBlockedCount: sql`${attempts.pasteBlockedCount} + 1` };
+  await db.update(attempts).set(col).where(eq(attempts.id, attemptId));
+  return { ok: true };
+}
