@@ -1,7 +1,7 @@
 import { asc, eq } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import { db } from "@/db";
-import { attempts, testAssignments, tests, users } from "@/db/schema";
+import { attempts, publicUserColumns, testAssignments, tests, users } from "@/db/schema";
 import { Alert } from "@/components/ui";
 import { AssignForm } from "@/components/test-builder/assign-form";
 import { requireTutor } from "@/lib/permissions";
@@ -17,7 +17,7 @@ export default async function AssignPage({ params }: { params: Promise<{ testId:
   if (!test) notFound();
 
   const [students, assigned, started] = await Promise.all([
-    db.select().from(users).where(eq(users.role, "STUDENT")).orderBy(asc(users.name), asc(users.email)),
+    db.select(publicUserColumns).from(users).where(eq(users.role, "STUDENT")).orderBy(asc(users.name), asc(users.email)),
     db.select({ id: testAssignments.studentId }).from(testAssignments).where(eq(testAssignments.testId, testId)),
     db.select({ id: attempts.studentId }).from(attempts).where(eq(attempts.testId, testId)),
   ]);

@@ -86,6 +86,26 @@ Passwords are stored as salted **scrypt** hashes, and reset codes only as SHA-25
 - Correct answers never reach a student's browser until results are published.
 - Proctoring: tab/window switches, fullscreen exits and blocked pastes are counted and time-stamped.
 
+## 5. Security & anti-cheating
+
+**Accounts and data**
+- Passwords: salted **scrypt** hashes. Reset codes: SHA-256 hashes, single-use, 30-minute expiry, burned after 5 wrong tries. Plain passwords are never stored or logged.
+- Sessions: an **encrypted** cookie (JWE, A256CBC-HS512 with `AUTH_SECRET`), HttpOnly and SameSite. It's checked against the database on every request, so a password reset signs out every other device.
+- Brute force: 5 wrong passwords lock an account for 15 minutes. Per-IP limits: 30 logins per 15 minutes, 10 sign-ups per hour, 15 reset attempts per hour.
+- IDs are random UUIDs (`/student/attempts/3f6c…`), with no `user1`, `user2` patterns to guess. Every server action checks the role *and* ownership.
+- The answer key and later sections' questions are **never sent to the student's browser** during a test.
+- Headers: Content-Security-Policy, X-Frame-Options DENY, nosniff, strict Referrer-Policy, HSTS on Vercel, no `X-Powered-By`.
+- Transport: Vercel serves only HTTPS (TLS). The database connection is TLS (`sslmode=require`).
+
+**Anti-cheating** (two layers)
+| Layer | What | Can a student turn it off? |
+|---|---|---|
+| Server (authoritative) | Timers, section locking, deadlines, auto-submit, answer acceptance, answer-key secrecy | **No.** It's enforced on the server. |
+| Server (detection) | Second tab/device on the same attempt · page going silent (closed/offline/heartbeat blocked) · large block of code appearing faster than typing | **No.** Shown to the tutor as "integrity flags". |
+| Browser (deterrence) | Fullscreen required, tab/window switches logged, copy/paste/drag/right-click blocked | A determined student with developer tools can disable these, but blocking them causes server flags. |
+
+No website can stop a student using a second phone or another person in the room. The flags and timestamps help the tutor judge.
+
 ## Project layout
 ```
 src/

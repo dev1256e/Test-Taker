@@ -8,6 +8,7 @@ import { users } from "@/db/schema";
 import { roleForEmail, signIn, signOut } from "@/auth";
 import { hashPassword, RESET_CODE_MAX_ATTEMPTS, resetCodeMatches } from "@/lib/password";
 import { firstError, loginInput, resetInput, signupInput } from "@/lib/validators";
+import { clientIp, LIMITS, rateLimit } from "@/lib/rate-limit";
 
 export type FormState = { error?: string; values?: Record<string, string> } | undefined;
 
@@ -24,6 +25,8 @@ async function signInOrError(email: string, password: string): Promise<FormState
       const code = e instanceof CredentialsSignin ? e.code : "";
       if (code === "locked")
         return { error: "Too many wrong attempts. This account is locked for 15 minutes.", values: { email } };
+      if (code === "rate_limited")
+        return { error: "Too many sign-in attempts from this network. Please wait a few minutes.", values: { email } };
       return { error: "Incorrect email or password.", values: { email } };
     }
     throw e; // includes the NEXT_REDIRECT that sends the user home on success
@@ -45,6 +48,8 @@ export async function signupAction(_prev: FormState, form: FormData): Promise<Fo
   });
   if (!parsed.success) return { error: firstError(parsed.error), values };
   const { name, email, password } = parsed.data;
+  if (!(await rateLimit(`signup:${await clientIp()}`, LIMITS.signupPerIp.limit, LIMITS.signupPerIp.windowSeconds)))
+    return { error: "Too many sign-ups from this network. Please try again later.", values };
 
   const passwordHash = await hashPassword(password);
   const inserted = await db
@@ -69,6 +74,8 @@ export async function resetPasswordAction(_prev: FormState, form: FormData): Pro
   if (!parsed.success) return { error: firstError(parsed.error), values };
   const { email, code, password } = parsed.data;
   const generic = { error: "That code isn't valid for this email, or it has expired. Ask your tutor for a new code.", values };
+  if (!(await rateLimit(`reset:${await clientIp()}`, LIMITS.resetPerIp.limit, LIMITS.resetPerIp.windowSeconds)))
+    return { error: "Too many attempts from this network. Please try again later.", values };
 
   const [user] = await db.select().from(users).where(eq(users.email, email));
   if (

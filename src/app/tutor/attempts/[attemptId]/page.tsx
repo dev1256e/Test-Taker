@@ -14,6 +14,9 @@ const EVENT_LABEL = {
   TAB_HIDDEN: "Left the tab/window",
   FULLSCREEN_EXIT: "Exited fullscreen",
   PASTE_BLOCKED: "Tried to paste",
+  MULTI_TAB: "⚠ Test open in two tabs/devices",
+  HEARTBEAT_MISSING: "⚠ Test page went silent (closed, offline or blocked)",
+  LARGE_INSERT: "⚠ Large block of code appeared at once",
 } as const;
 
 export default async function GradeAttemptPage({ params }: { params: Promise<{ attemptId: string }> }) {
@@ -77,6 +80,19 @@ export default async function GradeAttemptPage({ params }: { params: Promise<{ a
               <Row label="Tab/window switches" value={attempt.tabSwitchCount} />
               <Row label="Fullscreen exits" value={attempt.fullscreenExitCount} />
               <Row label="Blocked pastes" value={attempt.pasteBlockedCount} />
+              <Row
+                label="Integrity flags (server)"
+                value={
+                  attempt.serverFlagCount > 0 ? (
+                    <span className="font-semibold text-rose-700">{attempt.serverFlagCount}</span>
+                  ) : (
+                    0
+                  )
+                }
+              />
+              <p className="pt-1 text-xs text-stone-400">
+                Integrity flags are detected on the server: a second tab/device, the page going silent, or code appearing faster than typing.
+              </p>
               {events.length > 0 && (
                 <details className="pt-2">
                   <summary className="cursor-pointer text-xs text-brand-600">Event log ({events.length})</summary>

@@ -51,7 +51,7 @@ export default async function StudentResultPage({ params }: { params: Promise<{ 
         <h1 className="text-2xl font-semibold text-stone-900">{test.title}</h1>
         <div className="text-sm text-stone-500">Your result</div>
       </div>
-      <Card className="grid gap-4 p-6 sm:grid-cols-4">
+      <Card className="grid grid-cols-2 gap-4 p-5 sm:grid-cols-4 sm:p-6">
         <div>
           <div className="text-xs uppercase tracking-wide text-stone-500">Total</div>
           <div className="mt-1 text-3xl font-semibold text-stone-900">

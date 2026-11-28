@@ -35,7 +35,7 @@ export function SectionCard({
   return (
     <Card>
       <div className="flex flex-wrap items-end gap-3 border-b border-stone-100 bg-stone-50 px-5 py-4">
-        <div className="text-sm font-semibold text-stone-500">Section {index + 1}</div>
+        <div className="w-full text-sm font-semibold text-stone-500 sm:w-auto sm:self-center">Section {index + 1}</div>
         <fieldset disabled={readOnly} className="flex flex-1 flex-wrap items-end gap-3">
           <div className="min-w-[200px] flex-1">
             <Label>Section title</Label>

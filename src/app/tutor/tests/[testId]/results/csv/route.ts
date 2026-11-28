@@ -27,7 +27,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ testId:
   const header = [
     "Name", "Email", "Status", "Started at (UTC)", "Submitted at (UTC)",
     "MCQ score", "Coding score", "Total", "Max marks", "Grading complete",
-    "Tab switches", "Fullscreen exits", "Blocked pastes",
+    "Tab switches", "Fullscreen exits", "Blocked pastes", "Integrity flags",
   ];
   const lines = [header.map(csvCell).join(",")];
   for (const { student, attempt } of rows) {
@@ -47,6 +47,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ testId:
         attempt?.tabSwitchCount ?? "",
         attempt?.fullscreenExitCount ?? "",
         attempt?.pasteBlockedCount ?? "",
+        attempt?.serverFlagCount ?? "",
       ]
         .map(csvCell)
         .join(","),

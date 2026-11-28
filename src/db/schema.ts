@@ -22,9 +22,14 @@ export const attemptStatusEnum = pgEnum("attempt_status", [
   "AUTO_SUBMITTED",
 ]);
 export const proctorEventEnum = pgEnum("proctor_event_type", [
+  // reported by the browser
   "TAB_HIDDEN",
   "FULLSCREEN_EXIT",
   "PASTE_BLOCKED",
+  // detected by the server (can't be switched off from the browser)
+  "MULTI_TAB",
+  "HEARTBEAT_MISSING",
+  "LARGE_INSERT",
 ]);
 
 const ts = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
@@ -137,6 +142,12 @@ export const attempts = pgTable(
     tabSwitchCount: integer("tab_switch_count").notNull().default(0),
     fullscreenExitCount: integer("fullscreen_exit_count").notNull().default(0),
     pasteBlockedCount: integer("paste_blocked_count").notNull().default(0),
+    /** Server-side integrity signals (multiple tabs, silenced heartbeats, pasted-looking code). */
+    serverFlagCount: integer("server_flag_count").notNull().default(0),
+    lastHeartbeatAt: ts("last_heartbeat_at"),
+    heartbeatFlaggedAt: ts("heartbeat_flagged_at"),
+    lastInstanceId: text("last_instance_id"),
+    prevInstanceId: text("prev_instance_id"),
     mcqScore: doublePrecision("mcq_score").notNull().default(0),
     dsaScore: doublePrecision("dsa_score").notNull().default(0),
     totalScore: doublePrecision("total_score").notNull().default(0),
@@ -194,6 +205,22 @@ export const proctorEvents = pgTable(
   },
   (t) => [index("proctor_attempt_idx").on(t.attemptId)],
 );
+
+/** Fixed-window request counters for rate limiting (key = action + client IP). */
+export const rateLimits = pgTable("rate_limits", {
+  key: text("key").primaryKey(),
+  count: integer("count").notNull().default(0),
+  windowStart: ts("window_start").notNull().defaultNow(),
+});
+
+/** Columns that are safe to load for display (never the password hash or reset code). */
+export const publicUserColumns = {
+  id: users.id,
+  email: users.email,
+  name: users.name,
+  role: users.role,
+  createdAt: users.createdAt,
+};
 
 export type User = typeof users.$inferSelect;
 export type Test = typeof tests.$inferSelect;

@@ -13,6 +13,7 @@ import { DEFAULT_STARTER, LANGUAGES, cn } from "@/lib/utils";
 import { McqOptions, MarksBadge, ProblemStatement } from "./question-views";
 import { Modal } from "./modal";
 import { ProctorGuard } from "./proctor-guard";
+import { useIntegrity } from "./use-integrity";
 
 type Lang = "cpp" | "java" | "python";
 type SaveState = "idle" | "saving" | "saved" | "error";
@@ -67,6 +68,12 @@ export function TestPlayer({ state }: { state: PlayerState }) {
     },
     [router, state.attemptId],
   );
+
+  // Heartbeat + proctoring events. If the server says the section/test moved on, follow it.
+  const reportEvent = useIntegrity(state.attemptId, (status, index) => {
+    if (status !== "IN_PROGRESS") void handleEnded("test");
+    else if (index !== sectionIdx) void handleEnded("section");
+  });
 
   const sendOne = useCallback(
     (qid: string) => {
@@ -184,26 +191,57 @@ export function TestPlayer({ state }: { state: PlayerState }) {
   const pasteRef = useRef<(() => void) | null>(null);
 
   return (
-    <ProctorGuard attemptId={state.attemptId} onPasteBlockedRef={pasteRef}>
+    <ProctorGuard onEvent={reportEvent} onPasteBlockedRef={pasteRef}>
       <div className="fixed inset-0 z-40 flex flex-col bg-stone-100">
-        {/* Header */}
-        <header className="flex h-14 shrink-0 items-center gap-4 border-b border-stone-200 bg-white px-4">
-          <div className="min-w-0 flex-1">
-            <div className="truncate font-semibold text-stone-900">{state.testTitle}</div>
-            <div className="truncate text-xs text-stone-500">
-              Section {sectionIdx + 1} of {state.sections.length} · {current.title}
+        {/* Header: one row on tablet/laptop, two rows on phones */}
+        <header className="shrink-0 border-b border-stone-200 bg-white px-3 py-2 sm:px-4">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <div className="min-w-0 flex-1">
+              <div className="truncate font-semibold text-stone-900">{state.testTitle}</div>
+              <div className="truncate text-xs text-stone-500">
+                Section {sectionIdx + 1} of {state.sections.length} · {current.title}
+              </div>
+            </div>
+            <Button
+              variant={isLastSection ? "danger" : "primary"}
+              size="sm"
+              className="sm:order-last sm:h-10 sm:px-4"
+              onClick={() => setConfirmFinish(true)}
+              disabled={!!ended}
+            >
+              {isLastSection ? "Submit test" : "Finish section"}
+            </Button>
+            <div className="flex w-full items-center gap-2 sm:w-auto sm:gap-3">
+              <SaveIndicator state={saveState} />
+              <div className="ml-auto flex items-center gap-2 sm:ml-0 sm:gap-3">
+                <TimerPill label={sectionTimed ? "Section" : "Time left"} to={sectionDeadline} offset={offset} onDone={onSectionTimeUp} />
+                {sectionTimed && sectionDeadline !== state.attemptDeadline && (
+                  <TimerPill label="Test" to={state.attemptDeadline} offset={offset} subtle />
+                )}
+              </div>
             </div>
           </div>
-          <SaveIndicator state={saveState} />
-          <div className="flex items-center gap-3">
-            <TimerPill label={sectionTimed ? "Section" : "Time left"} to={sectionDeadline} offset={offset} onDone={onSectionTimeUp} />
-            {sectionTimed && sectionDeadline !== state.attemptDeadline && (
-              <TimerPill label="Test" to={state.attemptDeadline} offset={offset} subtle />
-            )}
+          {/* Question strip for phones (the sidebar is hidden there) */}
+          <div className="-mx-3 mt-1 flex gap-1.5 overflow-x-auto px-3 py-1.5 md:hidden">
+            {questions.map((qq, i) => {
+              const ans = answers[qq.id];
+              return (
+                <button
+                  key={qq.id}
+                  onClick={() => goTo(i)}
+                  aria-label={`Question ${i + 1}`}
+                  className={cn(
+                    "relative h-8 min-w-8 shrink-0 rounded-md border px-2 text-sm font-medium",
+                    i === active && "ring-2 ring-brand-500 ring-offset-1",
+                    isAnswered(qq, ans) ? "border-emerald-500 bg-emerald-500 text-white" : "border-stone-300 bg-white text-stone-700",
+                  )}
+                >
+                  {i + 1}
+                  {ans?.markedForReview && <span className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-sand-500" />}
+                </button>
+              );
+            })}
           </div>
-          <Button variant={isLastSection ? "danger" : "primary"} onClick={() => setConfirmFinish(true)} disabled={!!ended}>
-            {isLastSection ? "Submit test" : "Finish section"}
-          </Button>
         </header>
 
         <div className="flex min-h-0 flex-1">
@@ -264,8 +302,8 @@ export function TestPlayer({ state }: { state: PlayerState }) {
             {!q ? (
               <div className="m-auto text-stone-500">This section has no questions.</div>
             ) : q.type === "MCQ" ? (
-              <div className="flex-1 overflow-y-auto p-6">
-                <div className="mx-auto max-w-3xl rounded-xl border border-stone-200 bg-white p-6 shadow-sm">
+              <div className="flex-1 overflow-y-auto p-3 sm:p-6">
+                <div className="mx-auto max-w-3xl rounded-xl border border-stone-200 bg-white p-4 shadow-sm sm:p-6">
                   <div className="mb-4 flex items-center justify-between">
                     <div className="text-sm font-semibold text-stone-500">Question {active + 1} of {questions.length}</div>
                     <MarksBadge marks={q.marks} negativeMarks={q.negativeMarks} />
@@ -295,19 +333,20 @@ export function TestPlayer({ state }: { state: PlayerState }) {
 
             {/* Footer nav */}
             {q && (
-              <footer className="flex h-14 shrink-0 items-center justify-between gap-3 border-t border-stone-200 bg-white px-4">
-                <Button variant="outline" onClick={() => goTo(active - 1)} disabled={active === 0}>
-                  <ChevronLeft className="h-4 w-4" /> Previous
+              <footer className="flex h-14 shrink-0 items-center justify-between gap-2 border-t border-stone-200 bg-white px-3 sm:gap-3 sm:px-4">
+                <Button variant="outline" onClick={() => goTo(active - 1)} disabled={active === 0} aria-label="Previous question">
+                  <ChevronLeft className="h-4 w-4" /> <span className="hidden sm:inline">Previous</span>
                 </Button>
                 <Button
                   variant={a?.markedForReview ? "secondary" : "ghost"}
                   onClick={() => update(q, { markedForReview: !a?.markedForReview }, 0)}
-                  className={cn(a?.markedForReview && "text-sand-700")}
+                  className={cn("min-w-0", a?.markedForReview && "text-sand-700")}
                 >
-                  <Bookmark className="h-4 w-4" /> {a?.markedForReview ? "Marked for review" : "Mark for review"}
+                  <Bookmark className="h-4 w-4" />
+                  <span className="truncate">{a?.markedForReview ? "Marked" : "Mark for review"}</span>
                 </Button>
-                <Button variant="outline" onClick={() => goTo(active + 1)} disabled={active === questions.length - 1}>
-                  Next <ChevronRight className="h-4 w-4" />
+                <Button variant="outline" onClick={() => goTo(active + 1)} disabled={active === questions.length - 1} aria-label="Next question">
+                  <span className="hidden sm:inline">Next</span> <ChevronRight className="h-4 w-4" />
                 </Button>
               </footer>
             )}
@@ -421,6 +460,7 @@ function DsaPane({
   const lang = answer.language;
   const code = answer.code || starterFor(q, lang);
   const [pendingLang, setPendingLang] = useState<Lang | null>(null);
+  const [tab, setTab] = useState<"problem" | "code">("problem");
 
   const modified = useMemo(() => {
     const c = answer.code.trim();
@@ -435,7 +475,27 @@ function DsaPane({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-      <div className="min-h-0 overflow-y-auto border-b border-stone-200 bg-white p-6 lg:w-[45%] lg:border-b-0 lg:border-r">
+      {/* Phones/tablets: switch between problem and code; laptops: side by side */}
+      <div className="flex shrink-0 border-b border-stone-200 bg-white lg:hidden">
+        {(["problem", "code"] as const).map((t) => (
+          <button
+            key={t}
+            onClick={() => setTab(t)}
+            className={cn(
+              "flex-1 border-b-2 py-2 text-sm font-medium",
+              tab === t ? "border-brand-600 text-brand-700" : "border-transparent text-stone-500",
+            )}
+          >
+            {t === "problem" ? "Problem" : "Code"}
+          </button>
+        ))}
+      </div>
+      <div
+        className={cn(
+          "min-h-0 flex-1 overflow-y-auto bg-white p-4 sm:p-6 lg:block lg:w-[45%] lg:flex-none lg:border-r lg:border-stone-200",
+          tab === "problem" ? "block" : "hidden",
+        )}
+      >
         <ProblemStatement
           index={index}
           title={q.title}
@@ -445,8 +505,8 @@ function DsaPane({
           marks={q.marks}
         />
       </div>
-      <div className="flex min-h-[400px] min-w-0 flex-1 flex-col bg-[#1e1e1e]">
-        <div className="flex h-10 shrink-0 items-center justify-between border-b border-black/40 bg-[#252526] px-3">
+      <div className={cn("min-h-0 min-w-0 flex-1 flex-col bg-[#1e1e1e] lg:flex", tab === "code" ? "flex" : "hidden")}>
+        <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-black/40 bg-[#252526] px-3">
           <select
             value={lang}
             onChange={(e) => switchLang(e.target.value as Lang)}
@@ -458,7 +518,7 @@ function DsaPane({
               </option>
             ))}
           </select>
-          <span className="text-xs text-stone-400">Code is not run. Your tutor will review it.</span>
+          <span className="truncate text-xs text-stone-400">Code is not run. Your tutor will review it.</span>
         </div>
         <div className="min-h-0 flex-1">
           <CodeEditor

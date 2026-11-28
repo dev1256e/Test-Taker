@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
-import { answers, attempts, proctorEvents, questions, sectionAttempts, sections, tests, users } from "@/db/schema";
+import { answers, attempts, proctorEvents, publicUserColumns, questions, sectionAttempts, sections, tests, users } from "@/db/schema";
 import { syncAttempt } from "./attempt-engine";
 
 /** Everything needed to review one attempt (tutor grading / student result). */
@@ -8,7 +8,7 @@ export async function loadAttemptReview(attemptId: string) {
   const attempt = await syncAttempt(attemptId);
   if (!attempt) return null;
   const [test] = await db.select().from(tests).where(eq(tests.id, attempt.testId));
-  const [student] = await db.select().from(users).where(eq(users.id, attempt.studentId));
+  const [student] = await db.select(publicUserColumns).from(users).where(eq(users.id, attempt.studentId));
   const secs = await db.select().from(sections).where(eq(sections.testId, attempt.testId)).orderBy(asc(sections.order));
   const qs = secs.length
     ? await db

@@ -136,9 +136,16 @@ export default async function ResultsPage({ params }: { params: Promise<{ testId
                   </td>
                   <td className="px-4 py-3 text-xs">
                     {attempt ? (
-                      <span className={attempt.tabSwitchCount + attempt.fullscreenExitCount + attempt.pasteBlockedCount > 0 ? "text-amber-700" : "text-stone-500"}>
-                        {attempt.tabSwitchCount} tab · {attempt.fullscreenExitCount} fs · {attempt.pasteBlockedCount} paste
-                      </span>
+                      <div className="space-y-1 whitespace-nowrap">
+                        <span className={attempt.tabSwitchCount + attempt.fullscreenExitCount + attempt.pasteBlockedCount > 0 ? "text-amber-700" : "text-stone-500"}>
+                          {attempt.tabSwitchCount} tab · {attempt.fullscreenExitCount} fs · {attempt.pasteBlockedCount} paste
+                        </span>
+                        {attempt.serverFlagCount > 0 && (
+                          <div>
+                            <Badge color="red">⚠ {attempt.serverFlagCount} integrity flag{attempt.serverFlagCount === 1 ? "" : "s"}</Badge>
+                          </div>
+                        )}
+                      </div>
                     ) : (
                       "–"
                     )}

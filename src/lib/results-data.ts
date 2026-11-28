@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
-import { attempts, sectionAttempts, sections, testAssignments, users } from "@/db/schema";
+import { attempts, publicUserColumns, sectionAttempts, sections, testAssignments, users } from "@/db/schema";
 import { syncAttemptsForTest } from "./attempt-engine";
 
 /** One row per assigned student for a test, with attempt + live progress. */
@@ -8,7 +8,7 @@ export async function loadResultsRows(testId: string) {
   await syncAttemptsForTest(testId);
 
   const rows = await db
-    .select({ student: users, attempt: attempts })
+    .select({ student: publicUserColumns, attempt: attempts })
     .from(testAssignments)
     .innerJoin(users, eq(testAssignments.studentId, users.id))
     .leftJoin(attempts, and(eq(attempts.testId, testId), eq(attempts.studentId, users.id)))

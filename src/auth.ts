@@ -6,6 +6,7 @@ import { db } from "@/db";
 import { users } from "@/db/schema";
 import { DUMMY_HASH, verifyPassword } from "@/lib/password";
 import { loginInput } from "@/lib/validators";
+import { clientIpFrom, LIMITS, rateLimit } from "@/lib/rate-limit";
 
 export const MAX_FAILED_LOGINS = 5;
 export const LOCK_MINUTES = 15;
@@ -24,13 +25,21 @@ class InvalidLogin extends CredentialsSignin {
 class LockedLogin extends CredentialsSignin {
   code = "locked";
 }
+class RateLimited extends CredentialsSignin {
+  code = "rate_limited";
+}
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   ...authConfig,
   providers: [
     Credentials({
       credentials: { email: {}, password: {} },
-      async authorize(raw) {
+      async authorize(raw, request) {
+        // Per-IP limit stops password-spraying across many accounts.
+        const ip = clientIpFrom(request.headers);
+        if (!(await rateLimit(`login:${ip}`, LIMITS.loginPerIp.limit, LIMITS.loginPerIp.windowSeconds)))
+          throw new RateLimited();
+
         const parsed = loginInput.safeParse(raw);
         if (!parsed.success) throw new InvalidLogin();
         const { email, password } = parsed.data;

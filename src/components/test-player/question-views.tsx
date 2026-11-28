@@ -56,7 +56,9 @@ export function McqOptions({
               name={name}
               checked={isSel}
               disabled={!onToggle}
-              onChange={() => onToggle?.(o.id)}
+              readOnly={!onToggle}
+              // Only attach a handler when interactive: this component is also server-rendered (review/preview).
+              onChange={onToggle ? () => onToggle(o.id) : undefined}
               className="mt-0.5 h-4 w-4 accent-brand-600"
             />
             <span className="w-5 shrink-0 font-medium text-stone-500">{String.fromCharCode(65 + i)}.</span>

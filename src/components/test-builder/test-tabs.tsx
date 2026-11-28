@@ -13,13 +13,13 @@ export function TestTabs({ testId }: { testId: string }) {
     { href: `/tutor/tests/${testId}/results`, label: "Results & grading" },
   ];
   return (
-    <div className="flex gap-1 border-b border-stone-200">
+    <div className="-mx-4 flex gap-1 overflow-x-auto border-b border-stone-200 px-4 [scrollbar-width:none] sm:mx-0 sm:px-0">
       {tabs.map((t) => (
         <Link
           key={t.href}
           href={t.href}
           className={cn(
-            "-mb-px border-b-2 px-4 py-2 text-sm font-medium",
+            "-mb-px shrink-0 whitespace-nowrap border-b-2 px-3 py-2 text-sm font-medium sm:px-4",
             pathname.startsWith(t.href)
               ? "border-brand-600 text-brand-700"
               : "border-transparent text-stone-500 hover:text-stone-800",

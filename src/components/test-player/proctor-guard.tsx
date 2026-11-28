@@ -2,23 +2,24 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Maximize, ShieldAlert } from "lucide-react";
-import { logProctorEvent } from "@/actions/attempts";
 import { Button } from "@/components/ui";
 
-type EventType = "TAB_HIDDEN" | "FULLSCREEN_EXIT" | "PASTE_BLOCKED";
+export type ProctorEventType = "TAB_HIDDEN" | "FULLSCREEN_EXIT" | "PASTE_BLOCKED";
+type EventType = ProctorEventType;
 
 /**
- * Proctoring for an active attempt:
+ * Browser-side proctoring for an active attempt:
  *  - asks for fullscreen and hides the test until the student is in fullscreen
- *  - logs leaving the tab/window, leaving fullscreen, and blocked pastes
+ *  - reports leaving the tab/window, leaving fullscreen, and blocked pastes (via onEvent → heartbeat)
  *  - blocks paste/copy/cut/drop/context menu on the whole page
+ * The server adds its own checks that can't be switched off here (see actions/attempts.ts heartbeat).
  */
 export function ProctorGuard({
-  attemptId,
+  onEvent,
   children,
   onPasteBlockedRef,
 }: {
-  attemptId: string;
+  onEvent: (type: ProctorEventType) => void;
   children: React.ReactNode;
   /** Receives a function the code editor can call when it blocks a paste. */
   onPasteBlockedRef?: React.MutableRefObject<(() => void) | null>;
@@ -35,9 +36,9 @@ export function ProctorGuard({
       if (now - last.current[type] < 1500) return; // de-duplicate bursts
       last.current[type] = now;
       setWarning(message);
-      void logProctorEvent(attemptId, type).catch(() => {});
+      onEvent(type);
     },
-    [attemptId],
+    [onEvent],
   );
 
   useEffect(() => {
@@ -91,6 +92,12 @@ export function ProctorGuard({
       e.preventDefault();
       e.stopPropagation();
     };
+    // Some mobile keyboards / clipboard managers insert text without a "paste" event.
+    const onBeforeInput = (e: Event) => {
+      const t = (e as InputEvent).inputType;
+      if (t === "insertFromPaste" || t === "insertFromDrop" || t === "insertFromPasteAsQuotation") onPaste(e);
+    };
+    window.addEventListener("beforeinput", onBeforeInput, true);
     window.addEventListener("paste", onPaste, true);
     window.addEventListener("copy", block, true);
     window.addEventListener("cut", block, true);
@@ -98,6 +105,7 @@ export function ProctorGuard({
     window.addEventListener("dragstart", block, true);
     window.addEventListener("contextmenu", block, true);
     return () => {
+      window.removeEventListener("beforeinput", onBeforeInput, true);
       window.removeEventListener("paste", onPaste, true);
       window.removeEventListener("copy", block, true);
       window.removeEventListener("cut", block, true);
