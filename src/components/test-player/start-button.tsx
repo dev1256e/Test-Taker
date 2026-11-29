@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Maximize, PlayCircle } from "lucide-react";
+import { AppWindow, Maximize, PlayCircle } from "lucide-react";
+import { canEnforceFullscreen, isTouchFirst, useClientValue } from "@/lib/device";
 import { loader } from "@monaco-editor/react";
 import { useEffect } from "react";
 import { startAttempt } from "@/actions/attempts";
@@ -17,9 +18,11 @@ export function StartButton({ testId, preloadEditor = false }: { testId: string;
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Warm up the code editor while the student reads the instructions.
+  const fullscreen = useClientValue(canEnforceFullscreen, true);
+
+  // Warm up the code editor while the student reads the instructions (Monaco is laptop-only).
   useEffect(() => {
-    if (preloadEditor) void loader.init().catch(() => {});
+    if (preloadEditor && !isTouchFirst()) void loader.init().catch(() => {});
   }, [preloadEditor]);
 
   async function start() {
@@ -27,7 +30,7 @@ export function StartButton({ testId, preloadEditor = false }: { testId: string;
     setPending(true);
     // Fullscreen needs a user gesture, so request it right here in the click handler.
     try {
-      if (document.fullscreenEnabled && !document.fullscreenElement) await document.documentElement.requestFullscreen();
+      if (canEnforceFullscreen() && !document.fullscreenElement) await document.documentElement.requestFullscreen();
     } catch {
       /* the test page will ask again */
     }
@@ -53,8 +56,8 @@ export function StartButton({ testId, preloadEditor = false }: { testId: string;
       <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-stone-200 bg-white p-4 text-sm text-stone-700 transition-colors hover:border-brand-300">
         <input type="checkbox" className="mt-0.5 h-4 w-4 accent-brand-600" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
         <span>
-          I have read and understood the instructions. I know the timer starts when I click <b>Start test</b>, and that leaving
-          fullscreen or switching tabs is recorded.
+          I have read and understood the instructions. I know the timer starts when I click <b>Start test</b>, and that
+          {fullscreen ? " leaving fullscreen or switching tabs" : " switching apps or tabs"} is recorded.
         </span>
       </label>
       {error && <Alert tone="error">{error}</Alert>}
@@ -64,7 +67,15 @@ export function StartButton({ testId, preloadEditor = false }: { testId: string;
           {pending ? "Starting…" : "Start test"}
         </Button>
         <span className="flex items-center gap-1.5 text-xs text-stone-500">
-          <Maximize className="h-3.5 w-3.5" /> Opens in fullscreen
+          {fullscreen ? (
+            <>
+              <Maximize className="h-3.5 w-3.5" /> Opens in fullscreen
+            </>
+          ) : (
+            <>
+              <AppWindow className="h-3.5 w-3.5" /> Stay on this page. Switching apps or tabs is recorded.
+            </>
+          )}
         </span>
       </div>
     </div>

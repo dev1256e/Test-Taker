@@ -104,6 +104,8 @@ Passwords are stored as salted **scrypt** hashes, and reset codes only as SHA-25
 | Server (detection) | Second tab/device on the same attempt · page going silent (closed/offline/heartbeat blocked) · large block of code appearing faster than typing | **No.** Shown to the tutor as "integrity flags". |
 | Browser (deterrence) | Fullscreen required, tab/window switches logged, copy/paste/drag/right-click blocked | A determined student with developer tools can disable these, but blocking them causes server flags. |
 
+**iPad / iPhone:** Safari leaves fullscreen whenever the on-screen keyboard opens, so fullscreen is **not required** on Apple tablets and phones. Switching apps or tabs (the page going hidden) is still recorded, and paste is still blocked. Phones and tablets get a touch-friendly code editor (CodeMirror); laptops keep the Monaco editor.
+
 No website can stop a student using a second phone or another person in the room. The flags and timestamps help the tutor judge.
 
 ## Project layout

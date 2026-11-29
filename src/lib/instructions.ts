@@ -188,7 +188,7 @@ export const INSTRUCTION_POINTS: Point[] = [
     id: "p_fullscreen",
     group: "conduct",
     label: "Fullscreen required",
-    text: () => "The test runs in **fullscreen**. Leaving fullscreen is recorded.",
+    text: () => "The test runs in **fullscreen** (on iPad and iPhone, which can't stay fullscreen while typing, just stay on the page). Leaving fullscreen is recorded.",
   },
   {
     id: "p_tabs",

@@ -15,6 +15,31 @@ import { Modal } from "./modal";
 import { ProctorGuard } from "./proctor-guard";
 import { useIntegrity } from "./use-integrity";
 
+/**
+ * On iPads/phones the on-screen keyboard covers the bottom of a fixed full-screen layout.
+ * Size the test screen to the part that's actually visible so the editor stays above the keyboard.
+ */
+function useVisibleViewport(): React.CSSProperties | undefined {
+  const [box, setBox] = useState<{ top: number; height: number } | null>(null);
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const update = () => {
+      // Only for the keyboard, not while the student is pinch-zoomed.
+      const covered = Math.abs(vv.scale - 1) < 0.01 && window.innerHeight - vv.height > 1;
+      setBox(covered ? { top: vv.offsetTop, height: vv.height } : null);
+    };
+    update();
+    vv.addEventListener("resize", update);
+    vv.addEventListener("scroll", update);
+    return () => {
+      vv.removeEventListener("resize", update);
+      vv.removeEventListener("scroll", update);
+    };
+  }, []);
+  return box ? { top: box.top, height: box.height, bottom: "auto" } : undefined;
+}
+
 type Lang = "cpp" | "java" | "python";
 type SaveState = "idle" | "saving" | "saved" | "error";
 
@@ -206,10 +231,11 @@ export function TestPlayer({ state, onState }: { state: PlayerState; onState: (n
   const a = q ? answers[q.id] : undefined;
 
   const pasteRef = useRef<(() => void) | null>(null);
+  const viewport = useVisibleViewport();
 
   return (
     <ProctorGuard onEvent={reportEvent} onPasteBlockedRef={pasteRef}>
-      <div className="fixed inset-0 z-40 flex flex-col bg-stone-100">
+      <div className="fixed inset-0 z-40 flex flex-col bg-stone-100" style={viewport}>
         {/* Header: one row on tablet/laptop, two rows on phones */}
         <header className="shrink-0 border-b border-stone-200 bg-white px-3 py-2 sm:px-4">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">

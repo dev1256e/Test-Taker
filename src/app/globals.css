@@ -154,9 +154,13 @@ body {
 .no-select {
   user-select: none;
   -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
+/* iOS can't type into editable areas inside a user-select:none parent unless they opt back in. */
 .no-select input,
 .no-select textarea,
+.no-select [contenteditable="true"],
+.no-select .cm-content,
 .no-select .monaco-editor {
   user-select: text;
   -webkit-user-select: text;

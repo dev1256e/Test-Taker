@@ -1,7 +1,15 @@
 "use client";
 
 import Editor, { type OnMount } from "@monaco-editor/react";
+import dynamic from "next/dynamic";
 import { LANGUAGES } from "@/lib/utils";
+import { isTouchFirst, useClientValue } from "@/lib/device";
+
+// Phones and tablets get CodeMirror (works with on-screen keyboards); only they download it.
+const TouchCodeEditor = dynamic(() => import("./code-editor-touch"), {
+  ssr: false,
+  loading: () => <div className="p-4 text-sm text-stone-400">Loading editor…</div>,
+});
 
 type Props = {
   value: string;
@@ -14,7 +22,13 @@ type Props = {
   blockPaste?: boolean;
 };
 
-export function CodeEditor({
+export function CodeEditor(props: Props) {
+  const touch = useClientValue(isTouchFirst, null as boolean | null);
+  if (touch === null) return <div className="p-4 text-sm text-stone-400">Loading editor…</div>;
+  return touch ? <TouchCodeEditor {...props} /> : <MonacoCodeEditor {...props} />;
+}
+
+function MonacoCodeEditor({
   value,
   language,
   onChange,

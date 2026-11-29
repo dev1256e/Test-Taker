@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AppWindow, ClipboardX, Maximize, Minimize, ShieldAlert, X } from "lucide-react";
 import { Button } from "@/components/ui";
 import { cn } from "@/lib/utils";
+import { canEnforceFullscreen, isTouchFirst } from "@/lib/device";
 
 export type ProctorEventType = "TAB_HIDDEN" | "FULLSCREEN_EXIT" | "PASTE_BLOCKED";
 type EventType = ProctorEventType;
@@ -49,11 +50,14 @@ export function ProctorGuard({
     if (onPasteBlockedRef) onPasteBlockedRef.current = () => log("PASTE_BLOCKED", "Pasting is disabled during the test. This attempt was recorded.");
   }, [log, onPasteBlockedRef]);
 
-  // Fullscreen tracking
+  // Fullscreen tracking (not on iPad/iPhone: Safari leaves fullscreen whenever the keyboard opens)
+  const fsChangedAt = useRef(0);
   useEffect(() => {
-    const enabled = typeof document !== "undefined" && !!document.fullscreenEnabled;
+    const onAnyChange = () => (fsChangedAt.current = Date.now());
+    document.addEventListener("fullscreenchange", onAnyChange);
+    const enabled = canEnforceFullscreen();
     setSupported(enabled);
-    if (!enabled) return;
+    if (!enabled) return () => document.removeEventListener("fullscreenchange", onAnyChange);
     setIsFs(!!document.fullscreenElement);
     const onChange = () => {
       const fs = !!document.fullscreenElement;
@@ -61,26 +65,51 @@ export function ProctorGuard({
       if (!fs) log("FULLSCREEN_EXIT", "You left fullscreen. This has been recorded.");
     };
     document.addEventListener("fullscreenchange", onChange);
-    return () => document.removeEventListener("fullscreenchange", onChange);
+    return () => {
+      document.removeEventListener("fullscreenchange", onAnyChange);
+      document.removeEventListener("fullscreenchange", onChange);
+    };
   }, [log]);
 
   // Tab / window switching
   useEffect(() => {
+    // On touch devices the keyboard, shortcut bar or dictation can blur the page for a moment,
+    // so a blur only counts if focus doesn't come back within a second. Hiding the page
+    // (switching app or tab) always counts straight away.
+    const blurGraceMs = isTouchFirst() ? 1000 : 0;
+    let blurTimer: ReturnType<typeof setTimeout> | null = null;
+    const clearBlur = () => {
+      if (blurTimer) clearTimeout(blurTimer);
+      blurTimer = null;
+    };
     const leave = () => {
+      clearBlur();
       if (away.current) return;
       away.current = true;
       log("TAB_HIDDEN", "You switched away from the test. This has been recorded.");
     };
+    const onBlur = () => {
+      // Entering/leaving fullscreen briefly blurs the window in some browsers.
+      if (Date.now() - fsChangedAt.current < 1500) return;
+      if (!blurGraceMs) return leave();
+      clearBlur();
+      blurTimer = setTimeout(() => {
+        blurTimer = null;
+        if (!document.hasFocus()) leave();
+      }, blurGraceMs);
+    };
     const back = () => {
+      clearBlur();
       if (document.visibilityState === "visible" && document.hasFocus()) away.current = false;
     };
     const onVis = () => (document.visibilityState === "hidden" ? leave() : back());
     document.addEventListener("visibilitychange", onVis);
-    window.addEventListener("blur", leave);
+    window.addEventListener("blur", onBlur);
     window.addEventListener("focus", back);
     return () => {
+      clearBlur();
       document.removeEventListener("visibilitychange", onVis);
-      window.removeEventListener("blur", leave);
+      window.removeEventListener("blur", onBlur);
       window.removeEventListener("focus", back);
     };
   }, [log]);
